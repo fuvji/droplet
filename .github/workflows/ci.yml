@@ -1,0 +1,54 @@
+name: ci
+
+# release.yml runs only for v* tags, so nothing compiled a branch before it
+# could be published. This workflow is the pre-release gate: format, test and
+# build the GNU target for every branch and pull request. It publishes nothing.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install pinned GNU-hosted Rust toolchain
+        shell: pwsh
+        run: |
+          # The GNU host ships the self-contained Windows import libraries.
+          # A GNU target under the MSVC host leaves -luser32 and friends
+          # unresolved on a clean runner, which is why release.yml does this.
+          rustup toolchain install 1.99.1-x86_64-pc-windows-gnu --profile minimal --component rustfmt
+          rustup default 1.99.1-x86_64-pc-windows-gnu
+          rustup override set 1.99.1-x86_64-pc-windows-gnu
+          rustc --version --verbose
+          cargo --version
+
+      - name: Check formatting
+        run: cargo fmt -- --check
+
+      - name: Test the GNU release target
+        run: cargo test --release --locked --target x86_64-pc-windows-gnu
+
+      - name: Build the release binary
+        run: cargo build --release --locked --target x86_64-pc-windows-gnu
+
+      - name: Report artifact size
+        shell: pwsh
+        run: |
+          $exe = "target/x86_64-pc-windows-gnu/release/droplet.exe"
+          $len = (Get-Item -LiteralPath $exe).Length
+          "artifact: $len bytes" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
