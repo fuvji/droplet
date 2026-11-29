@@ -120,21 +120,22 @@ try {
     $siteExe = FullPath "site/public/downloads/droplet.exe"
     foreach ($artifact in @($appExe, $siteExe)) {
         if (-not (Test-Path -LiteralPath $artifact -PathType Leaf)) {
-            Fail "missing artifact: $artifact"
+            if ($artifact -eq $appExe) { Write-Host "SKIP  apps/droplet/droplet.exe is not present (gitignored build copy)" -ForegroundColor Yellow } else { Fail "missing artifact: $artifact" }
         }
     }
-    if (-not (Test-Path -LiteralPath $appExe -PathType Leaf) -or -not (Test-Path -LiteralPath $siteExe -PathType Leaf)) {
-        throw "cannot continue without both release artifacts"
+    $appPresent = Test-Path -LiteralPath $appExe -PathType Leaf
+    if (-not (Test-Path -LiteralPath $siteExe -PathType Leaf)) {
+        throw "cannot continue without the published artifact"
     }
 
-    $appSize = (Get-Item -LiteralPath $appExe).Length
+    $appSize = if ($appPresent) { (Get-Item -LiteralPath $appExe).Length } else { (Get-Item -LiteralPath $siteExe).Length }
     $siteSize = (Get-Item -LiteralPath $siteExe).Length
-    $appHash = (Get-FileHash -LiteralPath $appExe -Algorithm SHA256).Hash.ToLowerInvariant()
+    $appHash = if ($appPresent) { (Get-FileHash -LiteralPath $appExe -Algorithm SHA256).Hash.ToLowerInvariant() } else { (Get-FileHash -LiteralPath $siteExe -Algorithm SHA256).Hash.ToLowerInvariant() }
     $siteHash = (Get-FileHash -LiteralPath $siteExe -Algorithm SHA256).Hash.ToLowerInvariant()
     $sizeText = $appSize.ToString("N0", [System.Globalization.CultureInfo]::InvariantCulture)
 
-    if ($appSize -eq $siteSize) { Pass "artifact sizes match" } else { Fail "artifact size mismatch: $appSize vs $siteSize" }
-    if ($appHash -eq $siteHash) { Pass "artifact hashes match" } else { Fail "artifact hash mismatch: $appHash vs $siteHash" }
+    if (-not $appPresent) { Write-Host "SKIP  apps/ copy comparison (fresh clone)" -ForegroundColor Yellow } elseif ($appSize -eq $siteSize) { Pass "artifact sizes match" } else { Fail "artifact size mismatch: $appSize vs $siteSize" }
+    if ($appPresent -and $appHash -eq $siteHash) { Pass "artifact hashes match" } elseif ($appPresent) { Fail "artifact hash mismatch: $appHash vs $siteHash" }
     Write-Host "      artifact: $sizeText bytes, SHA-256 $appHash"
 
     $sumsText = Read-Text "site/public/downloads/SHA256SUMS.txt"
@@ -152,7 +153,7 @@ try {
     Check-Text ".github/workflows/release.yml" "attest-build-provenance" "release workflow attestation"
     Check-Text ".github/workflows/release.yml" "id-token: write" "release workflow OIDC permission"
     Check-Text ".github/workflows/release.yml" "attestations: write" "release workflow attestations permission"
-    Check-Text "rust-toolchain.toml" 'channel = "1.99.1"' "pinned Rust toolchain"
+    Check-Text "rust-toolchain.toml" 'channel = "1.99.1-x86_64-pc-windows-gnu"' "pinned GNU-hosted Rust toolchain"
     Check-Absent ".github/workflows/release.yml" "x86_64-pc-windows-msvc" "release workflow does not test MSVC instead of publishing GNU"
     Check-Text "site/public/downloads/README.txt" "Droplet $ver" "downloads README version"
     Check-Text "site/public/downloads/README.txt" "$sizeText bytes" "downloads README size"
@@ -175,6 +176,7 @@ try {
     Check-Text "docs/vault/release.md" "## $ver" "vault release version"
     Check-Text "docs/vault/release.md" "$sizeText B" "vault release size"
     Check-Text "docs/vault/release.md" $appHash "vault release SHA-256"
+    Check-Text "DEVELOPING.md" $appHash "DEVELOPING reproducible hash"
     Check-Text "site/README.md" "$ver" "site README version"
     Check-Text "site/README.md" "$sizeText B" "site README binary size"
     Check-Text "releases/v$ver.md" "# Droplet $ver" "release note title"
