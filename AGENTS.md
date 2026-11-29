@@ -23,6 +23,34 @@ Before claiming a release is done, run the tests, rebuild the exe, regenerate
 the four captures, check the site, and record the new SHA-256 value. Never claim
 a speedup without a measurement.
 
+## Release everywhere
+
+Every build that ships must leave the crate, the docs, the vault, and the site
+agreeing. One pass, in order:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/release-everywhere.ps1
+```
+
+It runs formatting, `cargo test --release --locked`, the reproducible
+`tools/build-release.ps1`, copies the exe to `apps/droplet/` and
+`site/public/downloads/`, rewrites `SHA256SUMS.txt`, and then runs
+`tools/check-release.ps1`.
+
+These surfaces must all carry the same version, size, hash, and test count:
+
+- `Cargo.toml`, `Cargo.lock`
+- `README.md`, `BENCHMARKS.md`, `CHANGELOG.md`, `DEVELOPING.md`
+- `docs/vault/droplet.md`, `performance.md`, `release.md`
+- `site/README.md`, `site/public/index.html`, `releases.html`, `sponsors.html`,
+  `llms.txt`, `downloads/README.txt`, `downloads/SHA256SUMS.txt`
+- `releases/v<version>.md`
+
+The checker names whichever surface is stale; update it and rerun instead of
+editing the check. Pass `-Captures` when the panel changed. `-Tag`, `-Push`,
+and `-PublishSite` are the only off-machine steps and are never implied by a
+build.
+
 ## Product boundaries
 
 - No game-memory reads or writes.

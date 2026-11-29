@@ -248,6 +248,19 @@
 
 Download: <https://fuvji.github.io/droplet/releases.html>
 
+## Release surfaces
+
+One pass keeps the crate, docs, vault, site, and release note on the same
+version, size, hash, and test count:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/release-everywhere.ps1
+```
+
+`tools/check-release.ps1` names the stale surface; fix it rather than relaxing
+the check. Tagging, pushing, and publishing the site are explicit flags on the
+same script. See [[website]] and [[droplet]].
+
 ## Boundaries
 
 - No Linux/macOS artifacts until a real port exists.
