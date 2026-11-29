@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.12.0
+
+- **One ordered worker per key.** The owners of one event no longer start a
+  thread each, so the fixed order was only a start order. One worker now runs
+  every owner's immediate sequence in `ACTION_ORDER`; Shield + Mace on `X`
+  plus Anchor is one worker instead of three. A unit test counts dispatch
+  workers, so a future change cannot quietly return to one thread per owner.
+- **Hold continuations are deferred, not dropped.** Shield's stun loop,
+  Crystal's hold loop and Return restore, Anchor's Air loop, Fast Use's
+  cadence, and the Potion/Pearl release waits run after every immediate
+  sequence, in the same order and on the same worker. Each continuation owns
+  its module's busy gate from the sequence onward, so auto-repeat still cannot
+  re-enter a held module. Toggle mode keeps one latched cadence worker per
+  module and starts the latches in the same order.
+- **Same gates, ordered tails.** The per-module `match Busy::enter` blocks
+  became one `?` and every Hold action now returns one `Option<Tail>` path
+  instead of duplicating its hold loop in the fire path. Active hold loops
+  run in dispatch order; the gate-only Potion/Pearl release waits run last, so
+  they cannot consume a hold a Crystal, Anchor, or Fast Use loop still needs.
+  The exe is **560,640 bytes**, 512 B larger than 2.11.0: the tail scheduler
+  costs one file-alignment block, and the event creates two fewer threads.
+- Tests: 45 / 45. Routing: 0.22 ns indexed, 339.28 ns for the full-owner
+  reference scan. That is a routing microbenchmark, not input or game latency.
+- Portable exe: **560,640 bytes**,
+  `892282661220284a7474e57fcbd08e0f890ddad0a83580d26b712ae84d8e45a2`.
+
 ## 2.11.0
 
 - **DPI placement fix.** `ui::header_buttons` subtracted DPI-scaled offsets

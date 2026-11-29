@@ -1,8 +1,11 @@
 //! The macro modules, ported one-for-one from the AutoHotkey original.
 //!
-//! Every macro runs on its own short-lived thread (the original relied on
-//! AutoHotkey spawning a thread per hotkey); waits are event driven where the
-//! key state matters and QPC-precise where a fixed delay is needed.
+//! One input event runs on one short-lived worker. Every module bound to that
+//! event runs its immediate sequence on that worker in `ACTION_ORDER`, so the
+//! order is real instead of a race between threads. Hold continuations (stun
+//! clicks, held repeat, release waits) follow on the same worker and keep the
+//! module's busy gate. Waits are event driven where the key state matters and
+//! QPC-precise where a fixed delay is needed.
 
 #![allow(dead_code)]
 
@@ -252,19 +255,17 @@ impl Drop for WRepeatGuard {
 /// Number of macro activations since launch (shown in the panel).
 pub static RUNS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-fn spawn<F>(s: Arc<Settings>, ev: Ev, f: F)
-where
-    F: FnOnce(&Settings, Ev) + Send + 'static,
-{
-    RUNS.fetch_add(1, Ordering::Relaxed);
+/// A Hold-mode module's immediate sequence. It hands back the part that has to
+/// wait on the trigger, so the event worker can run the other owners first.
+type Body = fn(&Settings, Ev, bool) -> Option<Tail>;
+
+/// One worker for the whole event, not one per owner. Three owners used to mean
+/// three threads starting at once, so the fixed order only decided who started
+/// first. This worker runs the owners one after another in `ACTION_ORDER`.
+fn spawn_event(s: Arc<Settings>, ev: Ev, set: ActionSet) {
     let _ = std::thread::Builder::new()
         .stack_size(96 * 1024)
-        .spawn(move || {
-            if s.low_latency {
-                input::boost_thread();
-            }
-            f(&s, ev)
-        });
+        .spawn(move || run_event(ev, &s, set));
 }
 
 fn tap(binding: &str) {
@@ -344,26 +345,29 @@ fn hit(binding: &str, ev: Ev) -> bool {
     keys::ev(binding).map(|e| e == ev).unwrap_or(false)
 }
 
-/// One hotkey press starts one macro action in Hold mode. Toggle mode latches
-/// a single cadence worker per module; stop_toggle/stop_all_toggles invalidate
-/// it before settings, focus, or the master switch can leave it running.
-/// The latch flag is passed to the action so hold-gated modules (Fast Use,
-/// Potion, Pearl, Shield, Crystal) repeat instead of idling on a key that is
-/// already up by the time the worker starts.
+/// Start one module for one event. In Hold mode the caller's event worker runs
+/// the immediate sequence in dispatch order and may receive a `Tail` for the
+/// part that continues while the trigger is held. Toggle mode still latches one
+/// cadence worker per module, because a repeating module cannot share the
+/// one-shot worker; stop_toggle/stop_all_toggles invalidate it before settings,
+/// focus, or the master switch can leave it running. The latch flag is passed
+/// to the body so hold-gated modules (Fast Use, Potion, Pearl, Shield, Crystal)
+/// repeat instead of idling on a key that is already up by the time the worker
+/// starts.
 fn fire(
     s: &Arc<Settings>,
     ev: Ev,
     mode_key: &'static str,
     module: &'static str,
-    f: fn(&Settings, Ev, bool),
-) {
+    body: Body,
+) -> Option<Tail> {
     smart::on_trigger(module);
     if s.mode_is_toggle(mode_key) {
         if !s.master || !s.bool_at(module) {
-            return;
+            return None;
         }
         let Some(generation) = start_toggle(module) else {
-            return;
+            return None;
         };
         let s = s.clone();
         let _ = std::thread::Builder::new()
@@ -378,7 +382,7 @@ fn fire(
                         break;
                     }
                     RUNS.fetch_add(1, Ordering::Relaxed);
-                    f(&s, ev, true);
+                    let _ = body(&s, ev, true);
                     ran = true;
                     if !toggle_generation_is(module, generation) || !toggle_active(module) {
                         break;
@@ -392,9 +396,10 @@ fn fire(
                     restore_crystal_toggle_return(generation, &s);
                 }
             });
-        return;
+        return None;
     }
-    spawn(s.clone(), ev, move |st, ev| f(st, ev, false));
+    RUNS.fetch_add(1, Ordering::Relaxed);
+    body(s, ev, false)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -423,8 +428,9 @@ impl Action {
     }
 }
 
-/// Fixed dispatch order. Independent of binding order, config order, and which
-/// chip was edited last, so two modules sharing a key always run the same way.
+/// Dispatch order on the event's single worker. Independent of binding order,
+/// config order, and which chip was edited last, so two modules sharing a key
+/// always run the same way.
 const ACTION_ORDER: [Action; 13] = [
     Action::Shield,
     Action::Mace,
@@ -547,14 +553,152 @@ impl TriggerMap {
     }
 }
 
-/// Route a raw input event to every module bound to it, in `ACTION_ORDER`.
-pub fn trigger(ev: Ev, s: &Arc<Settings>, map: &TriggerMap) {
-    for action in map.get(ev).actions() {
-        fire_action(action, ev, s);
+/// The deferred part of a Hold-mode owner: work that continues while the
+/// trigger stays down. Every variant that owns a `Busy` keeps its module gated
+/// from the immediate sequence through the continuation, exactly like the old
+/// per-owner thread did, so auto-repeat cannot re-enter a held module.
+/// Continuations run after every immediate sequence, in `ACTION_ORDER`.
+enum Tail {
+    /// Shield's stun click loop while the trigger stays down.
+    Shield { ev: Ev, gate: Busy },
+    /// Potion and Pearl hold their gate until release.
+    Release { ev: Ev, gate: Busy },
+    /// Crystal's hold loop and its one-time Return restore.
+    Crystal { ev: Ev, started: i64, gate: Busy },
+    /// Anchor's Air loop.
+    Anchor { ev: Ev, keys: [Key; 3], gate: Busy },
+    /// Fast Use's held right-click cadence.
+    FastUse { ev: Ev, gate: Busy },
+}
+
+impl Tail {
+    /// Potion and Pearl do nothing but hold their gate until the trigger is up.
+    /// Running those waits after the active hold loops keeps a held Crystal,
+    /// Anchor, or Fast Use from finding the key already released because
+    /// another module's wait came first.
+    fn holds_for_release(&self) -> bool {
+        matches!(self, Tail::Release { .. })
+    }
+
+    fn run(self, s: &Settings) {
+        match self {
+            Tail::Shield { ev, gate: _gate } => {
+                if !input::wait_up(ev, 60) && s.stun {
+                    while input::raw_down(ev) {
+                        lc(s);
+                        wait_smart(s, "v1", 37, 43);
+                    }
+                }
+            }
+            Tail::Release { ev, gate: _gate } => {
+                input::wait_up(ev, 60_000);
+            }
+            Tail::Crystal {
+                ev,
+                started,
+                gate: _gate,
+            } => {
+                let mut repeated = false;
+                while input::raw_down(ev) {
+                    repeated = true;
+                    wait_smart(s, "v5", s.crystal_min, s.crystal_max);
+                    if !input::raw_down(ev) {
+                        break;
+                    }
+                    rc(s);
+                    wait_smart(s, "v5", s.crystal_min, s.crystal_max);
+                    if !input::raw_down(ev) {
+                        break;
+                    }
+                    lc(s);
+                }
+                let held_ms = elapsed_ms(started, input::now(), input::qpf());
+                if crystal_hold_ready(repeated, held_ms) {
+                    crystal_restore(s);
+                }
+            }
+            Tail::Anchor {
+                ev,
+                keys,
+                gate: _gate,
+            } => {
+                while input::raw_down(ev) {
+                    normal_anchor(s, keys[0], keys[1], keys[2]);
+                }
+            }
+            Tail::FastUse { ev, gate: _gate } => {
+                while input::raw_down(ev) {
+                    wait_smart(s, "vA", s.fastuse_min, s.fastuse_max);
+                    if !input::raw_down(ev) {
+                        break;
+                    }
+                    rc(s);
+                }
+            }
+        }
     }
 }
 
-fn fire_action(action: Action, ev: Ev, s: &Arc<Settings>) {
+/// Route a raw input event to one worker, which runs every module bound to it
+/// in `ACTION_ORDER`. The input hook never waits for a macro.
+pub fn trigger(ev: Ev, s: &Arc<Settings>, map: &TriggerMap) {
+    let set = map.get(ev);
+    if set.is_empty() {
+        return;
+    }
+    #[cfg(test)]
+    EVENT_WORKERS.fetch_add(1, Ordering::Relaxed);
+    spawn_event(s.clone(), ev, set);
+}
+
+/// Number of action slots a single event worker can carry.
+const ACTION_COUNT: usize = ACTION_ORDER.len();
+
+/// Test-only count of dispatch workers, so a test can prove one event costs
+/// one thread instead of one per owner. The release build has no counter.
+#[cfg(test)]
+static EVENT_WORKERS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The whole event on one thread: every immediate sequence in `ACTION_ORDER`,
+/// then every hold continuation. Active tails run in the same order; the two
+/// gate-only release waits run last so they cannot consume a hold that a
+/// Crystal, Anchor, or Fast Use loop still needs. A continuation owns its
+/// module's busy gate from the sequence onward, so the ordered dispatch never
+/// drops the gate between the click and the held tail.
+fn run_event(ev: Ev, s: &Arc<Settings>, set: ActionSet) {
+    if s.low_latency {
+        input::boost_thread();
+    }
+    let mut tails: [Option<Tail>; ACTION_COUNT] = std::array::from_fn(|_| None);
+    let mut count = 0;
+    for action in set.actions() {
+        if let Some(tail) = fire_action(action, ev, s) {
+            if count < tails.len() {
+                tails[count] = Some(tail);
+                count += 1;
+            }
+        }
+    }
+    // Active hold loops first, in dispatch order. Potion and Pearl only wait
+    // for release, so they run last and cannot consume a hold that a Crystal,
+    // Anchor, or Fast Use loop still needs.
+    for slot in tails.iter_mut().take(count) {
+        if let Some(tail) = slot.take() {
+            if tail.holds_for_release() {
+                *slot = Some(tail);
+            } else {
+                tail.run(s);
+            }
+        }
+    }
+    for slot in tails.iter_mut().take(count) {
+        if let Some(tail) = slot.take() {
+            tail.run(s);
+        }
+    }
+}
+
+fn fire_action(action: Action, ev: Ev, s: &Arc<Settings>) -> Option<Tail> {
     match action {
         Action::Dash => fire(s, ev, "vDMd", "vD", dash),
         Action::Shield => fire(s, ev, "v1Md", "v1", shield),
@@ -568,14 +712,20 @@ fn fire_action(action: Action, ev: Ev, s: &Arc<Settings>) {
         Action::Totem => fire(s, ev, "v8Md", "v8", totem_swap),
         Action::AutoUse => fire(s, ev, "vWMd", "vW", auto_use),
         Action::WTap => {
-            // Most clicks are ordinary attacks. Only allocate the short-lived
-            // W-Tap thread when forward is actually held.
+            // Most clicks are ordinary attacks. Only start W-Tap work when
+            // forward is actually held.
             if s.wtap && input::physical_down(Ev::K(0x57)) {
                 smart::on_trigger("wtap");
-                spawn(s.clone(), ev, w_tap);
+                RUNS.fetch_add(1, Ordering::Relaxed);
+                w_tap(s, ev, false)
+            } else {
+                None
             }
         }
-        Action::HoverInv => spawn(s.clone(), ev, inventory_peek),
+        Action::HoverInv => {
+            RUNS.fetch_add(1, Ordering::Relaxed);
+            inventory_peek(s, ev, false)
+        }
     }
 }
 
@@ -628,16 +778,13 @@ fn scan_action(s: &Settings, ev: Ev) -> ActionSet {
 
 // ------------------------------------------------------------------- macros
 
-fn dash(s: &Settings, _ev: Ev, _latched: bool) {
+fn dash(s: &Settings, _ev: Ev, _latched: bool) -> Option<Tail> {
     if !s.master || !s.dash {
-        return;
+        return None;
     }
     // One Dash at a time. The cooldown begins after the Restore inputs, so
     // a second trigger cannot restart the sequence before the hotbar is back.
-    let _busy = match Busy::enter(&DASH_BUSY) {
-        Some(b) => b,
-        None => return,
-    };
+    let _busy = Busy::enter(&DASH_BUSY)?;
     // Spear select and attack share one SendInput batch so the client sees
     // them in the same input frame. Restore follows immediately, not a tick
     // later. The final sleep is the module cooldown, not input latency.
@@ -645,69 +792,60 @@ fn dash(s: &Settings, _ev: Ev, _latched: bool) {
     input::tap_click(keys::parse(&s.dash_spear), Btn::Left);
     taps(&[&s.dash_restore, &s.dash_restore]);
     input::sleep_ms(s.dash_cd_ms() as f64);
+    None
 }
 
-fn shield(s: &Settings, ev: Ev, latched: bool) {
+fn shield(s: &Settings, ev: Ev, latched: bool) -> Option<Tail> {
     if !s.master || !s.shield {
-        return;
+        return None;
     }
-    let _busy = match Busy::enter(&SHIELD_BUSY) {
-        Some(b) => b,
-        None => return,
-    };
-    // Axe select and hit are one batch. The held tail below still repeats
-    // the ordinary click path so a physical hold keeps breaking the shield.
+    let gate = Busy::enter(&SHIELD_BUSY)?;
+    // Axe select and hit are one batch. The held tail still repeats the
+    // ordinary click path so a physical hold keeps breaking the shield.
     input::jitter(s.ghost, s.ghost_off);
     input::tap_click(keys::parse(&s.shield_axe), Btn::Left);
     // Held past the tap window: keep breaking the shield until release. A
     // latched Toggle worker already repeats the tap, so the hold tail is only
-    // for a physically held trigger.
-    if !latched && !input::wait_up(ev, 60) && s.stun {
-        while input::raw_down(ev) {
-            lc(s);
-            wait_smart(s, "v1", 37, 43);
-        }
+    // for a physically held trigger. The wait belongs to the tail phase so it
+    // cannot hold up the other owners of this event.
+    if !latched && s.stun {
+        Some(Tail::Shield { ev, gate })
+    } else {
+        None
     }
 }
 
-fn mace_swap(s: &Settings, _ev: Ev, _latched: bool) {
+fn mace_swap(s: &Settings, _ev: Ev, _latched: bool) -> Option<Tail> {
     if !s.master || !s.mace {
-        return;
+        return None;
     }
-    let _busy = match Busy::enter(&MACE_BUSY) {
-        Some(b) => b,
-        None => return,
-    };
+    let _busy = Busy::enter(&MACE_BUSY)?;
     // Lead the click by the configured one-tick, two-tick or three-tick delay.
     // This gives the client time to settle the current hotbar action before the
     // mace swap, instead of clipping both inputs into the same frame.
     input::sleep_ms(s.mace_delay_ms() as f64);
     lc(s);
     tap(&s.mace_slot);
+    None
 }
 
-fn breach(s: &Settings, _ev: Ev, _latched: bool) {
+fn breach(s: &Settings, _ev: Ev, _latched: bool) -> Option<Tail> {
     if !s.master || !s.breach {
-        return;
+        return None;
     }
-    let _busy = match Busy::enter(&BREACH_BUSY) {
-        Some(b) => b,
-        None => return,
-    };
+    let _busy = Busy::enter(&BREACH_BUSY)?;
     lc(s);
     taps(&[&s.breach_mace, &s.breach_restore, &s.breach_restore]);
+    None
 }
 
-fn potion(s: &Settings, ev: Ev, latched: bool) {
+fn potion(s: &Settings, ev: Ev, latched: bool) -> Option<Tail> {
     if !s.master || !s.potion {
-        return;
+        return None;
     }
-    let _busy = match Busy::enter(&POTION_BUSY) {
-        Some(b) => b,
-        None => return,
-    };
+    let gate = Busy::enter(&POTION_BUSY)?;
     if !latched && input::wait_up(ev, 100) {
-        return;
+        return None;
     }
     tap(&s.potion_slot1);
     rc(s);
@@ -718,8 +856,10 @@ fn potion(s: &Settings, ev: Ev, latched: bool) {
     taps(&[&s.potion_restore, &s.potion_restore]);
     wait_smart(s, "v4", 37, 43);
     rc(s);
-    if !latched {
-        input::wait_up(ev, 60_000);
+    if latched {
+        None
+    } else {
+        Some(Tail::Release { ev, gate })
     }
 }
 
@@ -740,22 +880,19 @@ fn elapsed_ms(start: i64, end: i64, qpf: i64) -> i64 {
     end.saturating_sub(start).saturating_mul(1000) / qpf.max(1)
 }
 
-fn crystal(s: &Settings, ev: Ev, latched: bool) {
+fn crystal(s: &Settings, ev: Ev, latched: bool) -> Option<Tail> {
     if !s.master || !s.crystal {
-        return;
+        return None;
     }
     let obs = keys::parse(&s.crystal_obsidian);
     let cry = keys::parse(&s.crystal_slot);
     let (Some(obs), Some(cry)) = (obs, cry) else {
-        return;
+        return None;
     };
     if obs == cry {
-        return;
+        return None;
     }
-    let _busy = match Busy::enter(&CRYSTAL_BUSY) {
-        Some(b) => b,
-        None => return,
-    };
+    let gate = Busy::enter(&CRYSTAL_BUSY)?;
     let started = input::now();
     tap_exact_key(Some(obs));
     rc(s);
@@ -765,29 +902,15 @@ fn crystal(s: &Settings, ev: Ev, latched: bool) {
 
     // A latched worker repeats the whole place-and-crystal pair on its next
     // iteration, so the held-trigger tail is skipped to avoid double cadence.
-    // A short tap releases during the sequence above and never enters this
+    // A short tap releases during the sequence above and never enters the
     // loop, so it deliberately leaves the current hotbar slot alone. A real
     // hold enters the repeat loop and restores once it has lasted the hold
-    // window and the trigger is released.
-    if !latched {
-        let mut repeated = false;
-        while input::raw_down(ev) {
-            repeated = true;
-            wait_smart(s, "v5", s.crystal_min, s.crystal_max);
-            if !input::raw_down(ev) {
-                break;
-            }
-            rc(s);
-            wait_smart(s, "v5", s.crystal_min, s.crystal_max);
-            if !input::raw_down(ev) {
-                break;
-            }
-            lc(s);
-        }
-        let held_ms = elapsed_ms(started, input::now(), input::qpf());
-        if crystal_hold_ready(repeated, held_ms) {
-            crystal_restore(s);
-        }
+    // window and the trigger is released. The loop is deferred so a held
+    // Crystal cannot starve the other owners of the same event.
+    if latched {
+        None
+    } else {
+        Some(Tail::Crystal { ev, started, gate })
     }
 }
 
@@ -798,29 +921,30 @@ fn crystal(s: &Settings, ev: Ev, latched: bool) {
 /// distinct-slot guard and busy guard are Droplet safety additions around the
 /// same sequence. When AIR is on, holding the trigger repeats the entire
 /// sequence after the final click, exactly like Hydrogen's `vE` loop.
-fn anchor(s: &Settings, ev: Ev, latched: bool) {
+fn anchor(s: &Settings, ev: Ev, latched: bool) -> Option<Tail> {
     if !s.master || !s.anchor {
-        return;
+        return None;
     }
-    let _busy = match Busy::enter(&ANCHOR_BUSY) {
-        Some(b) => b,
-        None => return,
-    };
+    let gate = Busy::enter(&ANCHOR_BUSY)?;
     let anchor = keys::parse(&s.anchor_slot);
     let glow = keys::parse(&s.glowstone_slot);
     let totem = keys::parse(&s.anchor_totem);
     let (Some(anchor), Some(glow), Some(totem)) = (anchor, glow, totem) else {
-        return;
+        return None;
     };
     if !anchor_slots_ok(anchor, glow, totem) {
-        return;
+        return None;
     }
 
     normal_anchor(s, anchor, glow, totem);
-    if !latched && s.anchor_air {
-        while input::raw_down(ev) {
-            normal_anchor(s, anchor, glow, totem);
-        }
+    if latched || !s.anchor_air {
+        None
+    } else {
+        Some(Tail::Anchor {
+            ev,
+            keys: [anchor, glow, totem],
+            gate,
+        })
     }
 }
 
@@ -845,33 +969,28 @@ fn normal_anchor(s: &Settings, anchor: Key, glow: Key, totem: Key) {
     rc_exact(s);
 }
 
-fn fast_use(s: &Settings, ev: Ev, latched: bool) {
+fn fast_use(s: &Settings, ev: Ev, latched: bool) -> Option<Tail> {
     if !s.master || !s.fastuse {
-        return;
+        return None;
     }
-    let _busy = match Busy::enter(&FASTUSE_BUSY) {
-        Some(b) => b,
-        None => return,
-    };
+    let gate = Busy::enter(&FASTUSE_BUSY)?;
     if latched {
         // The Toggle worker owns the cadence; one use per iteration.
         rc(s);
-        return;
+        return None;
     }
-    while input::raw_down(ev) {
-        rc(s);
-        wait_smart(s, "vA", s.fastuse_min, s.fastuse_max);
+    if !input::raw_down(ev) {
+        return None;
     }
+    rc(s);
+    Some(Tail::FastUse { ev, gate })
 }
 
-fn pearl(s: &Settings, ev: Ev, latched: bool) {
+fn pearl(s: &Settings, ev: Ev, latched: bool) -> Option<Tail> {
     if !s.master || !s.pearl {
-        return;
+        return None;
     }
-    let _busy = match Busy::enter(&PEARL_BUSY) {
-        Some(b) => b,
-        None => return,
-    };
+    let gate = Busy::enter(&PEARL_BUSY)?;
     // Pearl select and throw are one batch, so the throw cannot land on the
     // previously held slot. The catch sequence is unchanged.
     input::jitter(s.ghost, s.ghost_off);
@@ -883,47 +1002,42 @@ fn pearl(s: &Settings, ev: Ev, latched: bool) {
             rc(s);
         }
         if !latched {
-            input::wait_up(ev, 60_000);
+            return Some(Tail::Release { ev, gate });
         }
     }
+    None
 }
 
-fn totem_swap(s: &Settings, _ev: Ev, _latched: bool) {
+fn totem_swap(s: &Settings, _ev: Ev, _latched: bool) -> Option<Tail> {
     if !s.master || !s.totem {
-        return;
+        return None;
     }
-    let _busy = match Busy::enter(&TOTEM_BUSY) {
-        Some(b) => b,
-        None => return,
-    };
+    let _busy = Busy::enter(&TOTEM_BUSY)?;
     tap(&s.totem_hotbar);
     wait_smart(s, "v8", 47, 53);
     tap(&s.totem_swap);
+    None
 }
 
-fn auto_use(s: &Settings, _ev: Ev, _latched: bool) {
+fn auto_use(s: &Settings, _ev: Ev, _latched: bool) -> Option<Tail> {
     if !s.master || !s.auto_use {
-        return;
+        return None;
     }
-    let _busy = match Busy::enter(&AUTOUSE_BUSY) {
-        Some(b) => b,
-        None => return,
-    };
+    let _busy = Busy::enter(&AUTOUSE_BUSY)?;
     tap(&s.autouse_slot);
     rc(s);
     wait_smart(s, "vW", 10, 20);
     tap(&s.mace_slot);
+    None
 }
 
-fn inventory_peek(s: &Settings, _ev: Ev) {
+fn inventory_peek(s: &Settings, _ev: Ev, _latched: bool) -> Option<Tail> {
     if !s.master || !s.totem || !s.hover_inv {
-        return;
+        return None;
     }
-    let _busy = match Busy::enter(&INV_BUSY) {
-        Some(b) => b,
-        None => return,
-    };
+    let _busy = Busy::enter(&INV_BUSY)?;
     tap(&s.totem_hotbar);
+    None
 }
 
 fn wtap_hold_ms(s: &Settings) -> i32 {
@@ -953,31 +1067,28 @@ fn wtap_plan(s: &Settings) -> WtapPlan {
     }
 }
 
-fn w_tap(s: &Settings, _ev: Ev) {
+fn w_tap(s: &Settings, _ev: Ev, _latched: bool) -> Option<Tail> {
     if !s.master || !s.wtap || CRYSTAL_BUSY.load(Ordering::Relaxed) {
-        return;
+        return None;
     }
     let w = Ev::K(0x57);
     if !input::physical_down(w) {
-        return;
+        return None;
     }
     let w_key = match keys::parse("w") {
         Some(k) => k,
-        None => return,
+        None => return None,
     };
     // A fast click can release the attack button before this short-lived
     // thread starts. The trigger event is the attack; do not re-check it.
-    let _busy = match Busy::enter(&WTAP_BUSY) {
-        Some(b) => b,
-        None => return,
-    };
+    let _busy = Busy::enter(&WTAP_BUSY)?;
 
     let plan = wtap_plan(s);
     let s_ev = Ev::K(0x53);
     let s_key = if plan.tap_back {
         match keys::parse("s") {
             Some(k) => Some(k),
-            None => return,
+            None => return None,
         }
     } else {
         None
@@ -1018,6 +1129,7 @@ fn w_tap(s: &Settings, _ev: Ev) {
     if plan.release_forward && input::physical_down(w) {
         input::press(w_key);
     }
+    None
 }
 
 // ------------------------------------------------------------------- watchers
@@ -1207,7 +1319,8 @@ mod tests {
 
     #[test]
     fn one_key_runs_every_module_bound_to_it() {
-        // The requested shape: Shield and Mace on the same key. Both must fire.
+        // The requested shape: Shield and Mace on the same key. Both are
+        // owners of that event, and one worker runs them in order.
         let mut s = Settings::default();
         s.set_binding("v1Bn", "X");
         s.set_binding("v2Bn", "X");
@@ -1231,6 +1344,31 @@ mod tests {
 
         // An unbound key still routes nowhere.
         assert!(map.get(Ev::K(0x99)).is_empty());
+    }
+
+    #[test]
+    fn one_event_dispatches_one_worker_for_every_owner() {
+        // Shield, Mace and Anchor on X used to start three threads at once, so
+        // the fixed order only decided who started first. The event now uses
+        // one worker, and that worker runs all three sequences in order.
+        let mut s = Settings::default();
+        s.master = false; // no module may inject while this test runs
+        s.low_latency = false;
+        s.set_binding("v1Bn", "X");
+        s.set_binding("v2Bn", "X");
+        let map = TriggerMap::build(&s);
+        let set = map.get(Ev::K(0x58));
+        assert_eq!(set.actions().count(), 3);
+        assert_eq!(
+            set.actions().collect::<Vec<_>>(),
+            vec![Action::Shield, Action::Mace, Action::Anchor]
+        );
+
+        let s = Arc::new(s);
+        let before = EVENT_WORKERS.load(Ordering::SeqCst);
+        trigger(Ev::K(0x58), &s, &map);
+        let after = EVENT_WORKERS.load(Ordering::SeqCst);
+        assert_eq!(after - before, 1, "one worker per event, not one per owner");
     }
 
     #[test]

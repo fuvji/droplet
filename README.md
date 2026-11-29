@@ -19,7 +19,7 @@ capture.
 
 | Platform | Package | Size | Status |
 | --- | --- | ---: | --- |
-| Windows 10/11 x64 | [Portable exe](https://fuvji.github.io/droplet/downloads/droplet.exe) | 560,128 B | **Available** |
+| Windows 10/11 x64 | [Portable exe](https://fuvji.github.io/droplet/downloads/droplet.exe) | 560,640 B | **Available** |
 | Linux | — | — | Port not started; the core is Win32/GDI+ |
 | macOS | — | — | Port not started; no Cocoa/Quartz layer |
 
@@ -28,7 +28,26 @@ The single executable is unsigned. There is no MSIX/AppX, installer, or ZIP
 package. No Linux `.deb`/AppImage/`.tar.gz` or macOS `.dmg`/`.zip`/`.img` is
 published because those builds do not exist.
 
-## What is in 2.11.0
+## What is in 2.12.0
+- **One ordered worker (2.12.0)**: the owners of one key no longer start a
+  thread each. One worker runs every immediate sequence in `ACTION_ORDER`
+  (Shield, Mace, Breach, Dash, Potion, Crystal, Anchor, Fast Use, Pearl, Totem,
+  Auto Use, W-Tap, Hover inventory), so the order is real instead of a
+  thread-start race. Hold continuations — Shield's stun clicks, Crystal's hold
+  loop and Return restore, Anchor's Air loop, Fast Use's cadence, and the
+  Potion/Pearl release waits — run after the sequences on the same worker, and
+  each module keeps its busy gate from its sequence through its continuation.
+  Toggle mode still latches one cadence worker per module, started in the same
+  order.
+- **Measured effect (2.12.0)**: Shield + Mace on `X`, with Anchor already
+  there, costs one 96 KiB-reserved worker per event instead of three. A unit
+  test counts dispatch workers so the one-thread-per-owner shape cannot
+  return silently. The portable exe is **560,640 bytes**, 512 B larger than
+  2.11.0: the ordered tail scheduler costs one file-alignment block, while a
+  three-owner event creates two fewer threads. No latency claim is made.
+- **Routing (2.12.0)**: the indexed decision measures 0.22 ns on this host;
+  the full-owner reference scan measures 339.28 ns. That is the routing
+  decision only, not an input or game-latency measurement.
 - **DPI header placement (2.11.0)**: the Armed pill, minimize, and close
   subtracted scaled offsets from the logical width, so they drifted toward the
   middle of the panel at 125% and above. The right edge is scaled first and a
@@ -230,9 +249,9 @@ chip per frame.
 
 | Path | Time per lookup | Method |
 | --- | ---: | --- |
-| Old binding scan | 202.39 ns | Hash and scan up to 24 binding strings |
-| Pre-indexed route | 0.45 ns | One array read from a prebuilt table |
-| Routing reduction | 445× | Same event, process, and release profile |
+| Full-owner scan | 339.28 ns | Hash and scan up to 24 binding strings, accumulating every owner |
+| Pre-indexed route | 0.22 ns | One array read from a prebuilt table |
+| Routing reduction | not claimed | The ratio is a routing microbenchmark, not input latency |
 
 This is a **routing microbenchmark**, not end-to-end input latency, game-tick
 latency, or hit registration. Minecraft observes input on a 50 ms tick; Windows
@@ -242,12 +261,14 @@ name, not a latency claim. Details and reproduction:
 
 ## Verify
 
-- `cargo test --release`: **44 / 44**.
-- Portable executable: **560,128 bytes**,
-  `cba93111e4c8c95cce2ac59575917c49d98f669b2ea73c91702d5ff2e2b365f8`.
+- `cargo test --release`: **45 / 45**.
+- Portable executable: **560,640 bytes**,
+  `892282661220284a7474e57fcbd08e0f890ddad0a83580d26b712ae84d8e45a2`.
 - Distribution: one direct `droplet.exe`; no MSIX/AppX, installer, or ZIP.
-- Four native 624×408 captures in `site/public/assets/`, regenerated from the
-  2.11.0 build with the layered alpha mask as their silhouette.
+- Four native 624×408 captures in `site/public/assets/`, captured from the
+  2.11.0 build with the layered alpha mask as their silhouette. The panel did
+  not change in 2.12.0, so they were not regenerated; a user-launched instance
+  held the single-instance mutex during this release pass.
 - DPI evidence: 624×408, 780×510, and 936×612 captures in
   `site/public/assets/dpi/`; the checker validates their corner alpha.
 - No live Minecraft client is available here. The no-game footer was verified

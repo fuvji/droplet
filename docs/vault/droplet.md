@@ -15,7 +15,7 @@ Canonical site: <https://fuvji.github.io/droplet/>
 
 ## Core facts
 
-- 2.11.0 portable exe: 560,128 bytes. Single artifact; no MSIX/AppX or ZIP.
+- 2.12.0 portable exe: 560,640 bytes. Single artifact; no MSIX/AppX or ZIP.
   The panel is an 84%-opaque per-pixel alpha surface through
   `UpdateLayeredWindow`, so the desktop reads through the gray aurora glass.
   The 18 px corners blend into the desktop and the silhouette does not depend
@@ -30,11 +30,16 @@ Canonical site: <https://fuvji.github.io/droplet/>
   verifies the normalized artifact hash, and attests the exe and checksum with
   GitHub build provenance. `tools/build-release.ps1` remaps build paths and
   zeroes the PE timestamp so separate clean targets agree.
-- Tests: 44 / 44.
-- The full source tree is rustfmt-clean. Duplicate legacy trigger bindings are
-  normalized on load so the later module owns the input, matching runtime
-  last-wins routing. The four site captures use an isolated deterministic
-  profile; Anchor is shown on `XButton1` and the old Breach owner is cleared.
+- Tests: 45 / 45.
+- One input event runs on one worker. Every bound module's immediate sequence
+  runs on it in `ACTION_ORDER`, so Shield + Mace on `X` (plus Anchor) is one
+  worker, not three racing threads. Hold continuations run afterwards in the
+  same order and keep each module's busy gate. Toggle mode keeps one latched
+  cadence worker per module, started in the same order.
+- The full source tree is rustfmt-clean. Trigger bindings are additive:
+  several modules may share one event, and the event worker runs them in
+  `ACTION_ORDER`. The four site captures use an isolated deterministic
+  profile.
 - Auto Crystal has a Return slot (`v5S3`, default `1`). A hold of at least
   160 ms or a toggle-off restores it once; a short tap does not. The restore
   is a double tap of the Return binding. The toggle-off path acquires
@@ -61,7 +66,8 @@ Canonical site: <https://fuvji.github.io/droplet/>
   on a magenta hit. Poll cadence and bindings are unchanged. Idle sprint and
   crosshair watchers skip the settings snapshot and lock; the sprint loop
   parks at 100 ms when inactive and unparks on activation.
-- Trigger routing: 0.45 ns indexed vs 202.39 ns scanned (445×, routing only).
+- Trigger routing: 0.22 ns indexed vs 339.28 ns for the full-owner reference
+  scan. Routing decision only.
 - Anchor defaults: 47/53 ms, Min 47-97, Max 53-103. Hydrogen A6 order;
   Air loop repeats while held.
 - Game detection checks the owning process (`javaw.exe`, `java.exe`, or

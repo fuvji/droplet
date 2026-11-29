@@ -11,6 +11,21 @@
 Machine: AMD Ryzen 7 5700G, Windows 11. Release profile: `opt-level=3`, fat LTO,
 one codegen unit, panic-abort, stripped.
 
+## 2.12.0 changes
+
+- Dispatch: one worker per input event instead of one thread per owner. The
+  owners' immediate sequences run in `ACTION_ORDER` on that worker; hold
+  continuations follow in the same order and keep each module's busy gate.
+  Shield + Mace + Anchor on X measures one dispatch worker, not three, and a
+  unit test pins that count. No latency claim.
+- The per-module `Busy::enter` match blocks are one `?`, and Hold actions share
+  one `Option<Tail>` return path. Active tails run in dispatch order and the
+  gate-only release waits run last. The exe is 560,640 B, 512 B larger than
+  2.11.0: one file-alignment block for the tail scheduler.
+- Routing on this host: 0.22 ns indexed, 339.28 ns for the full-owner
+  reference scan. Routing decision only.
+- Tests: 45 / 45. Portable exe: 560,640 B.
+
 ## 2.11.0 changes
 
 - Routing stores an action bitmask per key, so several modules can own one

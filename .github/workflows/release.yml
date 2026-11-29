@@ -43,7 +43,7 @@ jobs:
       - name: Stage and verify the source-built artifact
         shell: pwsh
         run: |
-          $expected = "cba93111e4c8c95cce2ac59575917c49d98f669b2ea73c91702d5ff2e2b365f8"
+          $expected = "892282661220284a7474e57fcbd08e0f890ddad0a83580d26b712ae84d8e45a2"
           $artifact = "target\x86_64-pc-windows-gnu\release\droplet.exe"
           $actual = (Get-FileHash -LiteralPath $artifact -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($actual -ne $expected) {

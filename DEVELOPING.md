@@ -20,7 +20,7 @@ The release wrapper writes
 target paths to `/droplet` and `/target`, builds the GNU target, and zeroes the
 PE timestamp. Two clean builds in different target directories must produce
 SHA-256
-`cba93111e4c8c95cce2ac59575917c49d98f669b2ea73c91702d5ff2e2b365f8`.
+`892282661220284a7474e57fcbd08e0f890ddad0a83580d26b712ae84d8e45a2`.
 The project has no crate dependencies; `.cargo/config.toml` selects the GNU
 target, bundled `rust-lld`, self-contained linking, and ICF. Copy that one file
 to `apps/droplet/droplet.exe` and `site/public/downloads/droplet.exe` for
@@ -43,7 +43,7 @@ release artifact and site layout.
 
 ## Verification
 
-The release currently carries **44 / 44** tests:
+The release currently carries **45 / 45** tests:
 
 ```powershell
 cargo test --release
@@ -53,10 +53,11 @@ They cover config migration, timing bounds, RGB parsing, trigger-mode
 normalization and latch generations, Auto Crystal's Return default and
 hold-vs-tap policy, busy-safe return ordering, stale-cycle cancellation,
 physical rail hit testing at 125%/150%, the allocation-free binding lookup,
-rebinding conflict ownership, load-time duplicate cleanup, `XButton1`/Anchor
-routing, captured-key round-trips, Anchor slot validation, W-Tap planning, Sprint's 100 ms deadline,
-cadence adaptation, profile parsing, and trigger-index equivalence plus its
-routing benchmark, and the timer target floor.
+rebinding conflict ownership, `XButton1`/Anchor routing, captured-key
+round-trips, Anchor slot validation, W-Tap planning, Sprint's 100 ms deadline,
+cadence adaptation, profile parsing, ordered one-worker dispatch for a
+multi-owner key, trigger-index equivalence plus its routing benchmark, and the
+timer target floor.
 
 Before publishing, run the release consistency checker:
 

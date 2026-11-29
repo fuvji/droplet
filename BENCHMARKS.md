@@ -3,6 +3,32 @@
 This page records what the release measures, how it was measured, and what the
 numbers do not mean.
 
+## 2.12.0 release
+
+2.12.0 makes the dispatch order real. The owners of one input event used to
+start one thread each, so the order only decided who started first. One worker
+now runs every immediate sequence in `ACTION_ORDER`, then the hold
+continuations that depend on the trigger, all on that worker and under each
+module's busy gate.
+
+- Version: **2.12.0**
+- Portable executable: **560,640 bytes** (512 B larger than 2.11.0)
+- The increase is one 512-byte file-alignment block for the ordered tail
+  scheduler. The runtime trade is two fewer OS threads on a three-owner event.
+  No CPU, latency, or size win is claimed.
+- SHA-256: `892282661220284a7474e57fcbd08e0f890ddad0a83580d26b712ae84d8e45a2`
+- Release tests: **45 / 45**
+- Dispatch workers for Shield + Mace + Anchor on X: **1** per event, measured
+  by `one_event_dispatches_one_worker_for_every_owner`. The 2.11.0 shape was
+  three threads, one per owner.
+- Measured route on this host: indexed **0.22 ns**, full-owner reference scan
+  **339.28 ns**. This is the routing decision only, not input latency.
+- Thread creation is why the worker count matters: an external benchmark put a
+  Rust thread spawn and join at 17–20 µs
+  (<https://gabrielkoerich.com/posts/waiting-and-working-in-rust>). One worker
+  per event removes N-1 creations on a multi-owner key. No end-to-end latency
+  claim is made.
+
 ## 2.11.0 release
 
 2.11.0 fixes the 125%+ header placement and lets one trigger own several
@@ -223,11 +249,11 @@ work; it cannot remove the game loop, the OS scheduler, or the device path.
 
 ## Release artifact
 
-- Version: **2.10.17**
-- Portable executable: **561,152 bytes**
-- SHA-256: `601c1e60957f149949f61de0ddfb44d0513e1141b2c31e0e2a8ccd0460378027`
+- Version: **2.12.0**
+- Portable executable: **560,640 bytes**
+- SHA-256: `892282661220284a7474e57fcbd08e0f890ddad0a83580d26b712ae84d8e45a2`
 - Distribution: one direct exe; no MSIX/AppX, installer, or ZIP
-- Release tests: **42 / 42**
+- Release tests: **45 / 45**
 - Runtime dependencies: **0**
 - Network calls: **0**
 - Telemetry: **none**

@@ -1,5 +1,22 @@
 # release
 
+## 2.12.0 — 2026-11-29
+
+- Portable exe: 560,640 B,
+  `892282661220284a7474e57fcbd08e0f890ddad0a83580d26b712ae84d8e45a2`.
+- Tests: 45 / 45.
+- Changes: one worker per input event runs every owner's immediate sequence in
+  `ACTION_ORDER`, instead of starting one thread per owner and racing them.
+  Hold continuations (Shield stun, Crystal hold and Return restore, Anchor Air
+  loop, Fast Use cadence, Potion/Pearl release wait) run after the sequences
+  on the same worker and keep their module's busy gate. Toggle mode keeps one
+  latched cadence worker per module, started in the same order. A unit test
+  counts one dispatch worker for Shield + Mace + Anchor on X. The exe is
+  560,640 B, 512 B larger than 2.11.0; the ordered tail scheduler costs one
+  file-alignment block. Routing: 0.22 ns indexed, 339.28 ns full-owner scan;
+  routing only.
+  No network, telemetry, or input-path claim beyond the ordered dispatch.
+
 ## 2.11.0 — 2026-11-29
 
 - Portable exe: 560,128 B,

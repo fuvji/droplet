@@ -1,3 +1,3 @@
-Droplet 2.11.0 - SHA-256
+Droplet 2.12.0 - SHA-256
 
-cba93111e4c8c95cce2ac59575917c49d98f669b2ea73c91702d5ff2e2b365f8  droplet.exe
+892282661220284a7474e57fcbd08e0f890ddad0a83580d26b712ae84d8e45a2  droplet.exe
