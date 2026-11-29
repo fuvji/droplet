@@ -11,6 +11,15 @@
 Machine: AMD Ryzen 7 5700G, Windows 11. Release profile: `opt-level=3`, fat LTO,
 one codegen unit, panic-abort, stripped.
 
+## 2.12.1 changes
+
+- The deferred tails are partitioned once and run in array order.
+  `hold_tails_keep_order_and_release_waits_run_last` drives the same partition
+  with a Potion release wait, a Crystal hold loop, and an Anchor Air loop, and
+  asserts the active loops run first, Crystal before Anchor. No input is
+  injected.
+- Exe: 560,128 B, 512 B smaller than 2.12.0. Tests: 46 / 46.
+
 ## 2.12.0 changes
 
 - Dispatch: one worker per input event instead of one thread per owner. The
@@ -20,8 +29,8 @@ one codegen unit, panic-abort, stripped.
   unit test pins that count. No latency claim.
 - The per-module `Busy::enter` match blocks are one `?`, and Hold actions share
   one `Option<Tail>` return path. Active tails run in dispatch order and the
-  gate-only release waits run last. The exe is 560,640 B, 512 B larger than
-  2.11.0: one file-alignment block for the tail scheduler.
+  gate-only release waits run last. The exe was 560,640 B, 512 B larger than
+  2.11.0; no size win was claimed.
 - Routing on this host: 0.22 ns indexed, 339.28 ns for the full-owner
   reference scan. Routing decision only.
 - Tests: 45 / 45. Portable exe: 560,640 B.

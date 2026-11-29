@@ -1,4 +1,4 @@
-Droplet 2.12.0 — Windows x64 portable (560,640 bytes)
+Droplet 2.12.1 — Windows x64 portable (560,128 bytes)
 
 Run droplet.exe. Windows 10 19041 or newer, x64.
 The panel starts open. Press Ctrl + Right Shift to show or hide it.

@@ -3,6 +3,26 @@
 This page records what the release measures, how it was measured, and what the
 numbers do not mean.
 
+## 2.12.1 release
+
+2.12.1 pins the deferred hold order with a unit test and folds the worker's
+tail phase into one partition pass.
+
+- Version: **2.12.1**
+- Portable executable: **560,128 bytes** (512 B smaller than 2.12.0)
+- SHA-256: `a622c95d20c38f10e8caeef12549dd4dbe2858e0d34bd9130f2cd2dd29b84ca9`
+- Release tests: **46 / 46**
+- `hold_tails_keep_order_and_release_waits_run_last` builds a Potion release
+  wait, a Crystal hold loop, and an Anchor Air loop in `ACTION_ORDER`, then
+  asserts the shared partition puts both active loops first (Crystal before
+  Anchor) and the release wait last. It calls the same function the worker
+  uses and injects no input.
+- Dispatch workers for Shield + Mace + Anchor on X: **1** per event, unchanged
+  from 2.12.0.
+- Measured route on this host: indexed **0.22 ns**, full-owner reference scan
+  **339.28 ns**. This is the routing decision only, not input latency. No CPU,
+  latency, or speedup claim is made.
+
 ## 2.12.0 release
 
 2.12.0 makes the dispatch order real. The owners of one input event used to
@@ -12,10 +32,10 @@ continuations that depend on the trigger, all on that worker and under each
 module's busy gate.
 
 - Version: **2.12.0**
-- Portable executable: **560,640 bytes** (512 B larger than 2.11.0)
-- The increase is one 512-byte file-alignment block for the ordered tail
-  scheduler. The runtime trade is two fewer OS threads on a three-owner event.
-  No CPU, latency, or size win is claimed.
+- Portable executable: **560,640 bytes** (512 B larger than 2.11.0; no size
+  win was claimed)
+- The runtime trade was two fewer OS threads on a three-owner event. No CPU or
+  latency claim is made.
 - SHA-256: `892282661220284a7474e57fcbd08e0f890ddad0a83580d26b712ae84d8e45a2`
 - Release tests: **45 / 45**
 - Dispatch workers for Shield + Mace + Anchor on X: **1** per event, measured
@@ -249,11 +269,11 @@ work; it cannot remove the game loop, the OS scheduler, or the device path.
 
 ## Release artifact
 
-- Version: **2.12.0**
-- Portable executable: **560,640 bytes**
-- SHA-256: `892282661220284a7474e57fcbd08e0f890ddad0a83580d26b712ae84d8e45a2`
+- Version: **2.12.1**
+- Portable executable: **560,128 bytes**
+- SHA-256: `a622c95d20c38f10e8caeef12549dd4dbe2858e0d34bd9130f2cd2dd29b84ca9`
 - Distribution: one direct exe; no MSIX/AppX, installer, or ZIP
-- Release tests: **45 / 45**
+- Release tests: **46 / 46**
 - Runtime dependencies: **0**
 - Network calls: **0**
 - Telemetry: **none**

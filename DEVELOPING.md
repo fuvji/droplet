@@ -20,7 +20,7 @@ The release wrapper writes
 target paths to `/droplet` and `/target`, builds the GNU target, and zeroes the
 PE timestamp. Two clean builds in different target directories must produce
 SHA-256
-`892282661220284a7474e57fcbd08e0f890ddad0a83580d26b712ae84d8e45a2`.
+`a622c95d20c38f10e8caeef12549dd4dbe2858e0d34bd9130f2cd2dd29b84ca9`.
 The project has no crate dependencies; `.cargo/config.toml` selects the GNU
 target, bundled `rust-lld`, self-contained linking, and ICF. Copy that one file
 to `apps/droplet/droplet.exe` and `site/public/downloads/droplet.exe` for
@@ -43,7 +43,7 @@ release artifact and site layout.
 
 ## Verification
 
-The release currently carries **45 / 45** tests:
+The release currently carries **46 / 46** tests:
 
 ```powershell
 cargo test --release
@@ -56,8 +56,8 @@ physical rail hit testing at 125%/150%, the allocation-free binding lookup,
 rebinding conflict ownership, `XButton1`/Anchor routing, captured-key
 round-trips, Anchor slot validation, W-Tap planning, Sprint's 100 ms deadline,
 cadence adaptation, profile parsing, ordered one-worker dispatch for a
-multi-owner key, trigger-index equivalence plus its routing benchmark, and the
-timer target floor.
+multi-owner key, hold-tail ordering against release waits, trigger-index
+equivalence plus its routing benchmark, and the timer target floor.
 
 Before publishing, run the release consistency checker:
 

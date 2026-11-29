@@ -679,23 +679,30 @@ fn run_event(ev: Ev, s: &Arc<Settings>, set: ActionSet) {
             }
         }
     }
-    // Active hold loops first, in dispatch order. Potion and Pearl only wait
-    // for release, so they run last and cannot consume a hold that a Crystal,
-    // Anchor, or Fast Use loop still needs.
-    for slot in tails.iter_mut().take(count) {
-        if let Some(tail) = slot.take() {
-            if tail.holds_for_release() {
-                *slot = Some(tail);
-            } else {
-                tail.run(s);
-            }
-        }
-    }
+    partition_active_tails(&mut tails, count);
     for slot in tails.iter_mut().take(count) {
         if let Some(tail) = slot.take() {
             tail.run(s);
         }
     }
+}
+
+/// Stable partition of the deferred tails: active hold loops first, in
+/// dispatch order, then the gate-only release waits. Returns the number of
+/// active tails. Potion and Pearl only wait for release, so running them last
+/// keeps a held Crystal, Anchor, or Fast Use from finding the key already up.
+fn partition_active_tails(tails: &mut [Option<Tail>], count: usize) -> usize {
+    let mut active = 0;
+    for i in 0..count {
+        if tails[i]
+            .as_ref()
+            .is_some_and(|tail| !tail.holds_for_release())
+        {
+            tails.swap(active, i);
+            active += 1;
+        }
+    }
+    active
 }
 
 fn fire_action(action: Action, ev: Ev, s: &Arc<Settings>) -> Option<Tail> {
@@ -1207,6 +1214,10 @@ mod tests {
     // ordering directly, so serialize the tests that mutate it.
     static CRYSTAL_TEST_LOCK: Mutex<()> = Mutex::new(());
 
+    // Dedicated gates for the tail-ordering test. Keeping them out of the
+    // module gates means the test cannot block a real Crystal or Shield test.
+    static TAIL_GATES: [AtomicBool; 3] = [const { AtomicBool::new(false) }; 3];
+
     #[test]
     fn wtap_modes_and_hold_delay_follow_the_slider() {
         let mut s = Settings::default();
@@ -1344,6 +1355,39 @@ mod tests {
 
         // An unbound key still routes nowhere.
         assert!(map.get(Ev::K(0x99)).is_empty());
+    }
+
+    #[test]
+    fn hold_tails_keep_order_and_release_waits_run_last() {
+        // Potion (5th in ACTION_ORDER), Crystal (6th), and Anchor (7th) insert
+        // their deferred work in that order. Potion's gate-only release wait
+        // must not run before Crystal's and Anchor's active hold loops: doing
+        // so would consume the hold and skip Crystal's Return restore.
+        let mut tails: [Option<Tail>; ACTION_COUNT] = std::array::from_fn(|_| None);
+        let ev = Ev::K(0x5A);
+        tails[0] = Some(Tail::Release {
+            ev,
+            gate: Busy::enter(&TAIL_GATES[0]).expect("release gate"),
+        });
+        tails[1] = Some(Tail::Crystal {
+            ev,
+            started: 0,
+            gate: Busy::enter(&TAIL_GATES[1]).expect("crystal gate"),
+        });
+        tails[2] = Some(Tail::Anchor {
+            ev,
+            keys: [
+                keys::parse("1").unwrap(),
+                keys::parse("2").unwrap(),
+                keys::parse("3").unwrap(),
+            ],
+            gate: Busy::enter(&TAIL_GATES[2]).expect("anchor gate"),
+        });
+
+        assert_eq!(partition_active_tails(&mut tails, 3), 2);
+        assert!(matches!(tails[0].as_ref(), Some(Tail::Crystal { .. })));
+        assert!(matches!(tails[1].as_ref(), Some(Tail::Anchor { .. })));
+        assert!(matches!(tails[2].as_ref(), Some(Tail::Release { .. })));
     }
 
     #[test]

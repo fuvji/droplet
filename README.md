@@ -19,7 +19,7 @@ capture.
 
 | Platform | Package | Size | Status |
 | --- | --- | ---: | --- |
-| Windows 10/11 x64 | [Portable exe](https://fuvji.github.io/droplet/downloads/droplet.exe) | 560,640 B | **Available** |
+| Windows 10/11 x64 | [Portable exe](https://fuvji.github.io/droplet/downloads/droplet.exe) | 560,128 B | **Available** |
 | Linux | — | — | Port not started; the core is Win32/GDI+ |
 | macOS | — | — | Port not started; no Cocoa/Quartz layer |
 
@@ -28,7 +28,15 @@ The single executable is unsigned. There is no MSIX/AppX, installer, or ZIP
 package. No Linux `.deb`/AppImage/`.tar.gz` or macOS `.dmg`/`.zip`/`.img` is
 published because those builds do not exist.
 
-## What is in 2.12.0
+## What is in 2.12.1
+- **Hold-tail order pinned (2.12.1)**:
+  `hold_tails_keep_order_and_release_waits_run_last` builds the Potion release
+  wait, Crystal's hold loop, and Anchor's Air loop in `ACTION_ORDER`, then
+  asserts the worker's shared partition runs both active loops first, Crystal
+  before Anchor, with the release wait last. The test calls
+  `partition_active_tails`, the same function dispatch uses, and injects no
+  input. The one-pass tail loop replaces two scans; the exe is **560,128
+  bytes**, 512 B smaller than 2.12.0.
 - **One ordered worker (2.12.0)**: the owners of one key no longer start a
   thread each. One worker runs every immediate sequence in `ACTION_ORDER`
   (Shield, Mace, Breach, Dash, Potion, Crystal, Anchor, Fast Use, Pearl, Totem,
@@ -42,9 +50,8 @@ published because those builds do not exist.
 - **Measured effect (2.12.0)**: Shield + Mace on `X`, with Anchor already
   there, costs one 96 KiB-reserved worker per event instead of three. A unit
   test counts dispatch workers so the one-thread-per-owner shape cannot
-  return silently. The portable exe is **560,640 bytes**, 512 B larger than
-  2.11.0: the ordered tail scheduler costs one file-alignment block, while a
-  three-owner event creates two fewer threads. No latency claim is made.
+  return silently. A three-owner event creates two fewer threads. No latency
+  claim is made.
 - **Routing (2.12.0)**: the indexed decision measures 0.22 ns on this host;
   the full-owner reference scan measures 339.28 ns. That is the routing
   decision only, not an input or game-latency measurement.
@@ -261,14 +268,13 @@ name, not a latency claim. Details and reproduction:
 
 ## Verify
 
-- `cargo test --release`: **45 / 45**.
-- Portable executable: **560,640 bytes**,
-  `892282661220284a7474e57fcbd08e0f890ddad0a83580d26b712ae84d8e45a2`.
+- `cargo test --release`: **46 / 46**.
+- Portable executable: **560,128 bytes**,
+  `a622c95d20c38f10e8caeef12549dd4dbe2858e0d34bd9130f2cd2dd29b84ca9`.
 - Distribution: one direct `droplet.exe`; no MSIX/AppX, installer, or ZIP.
 - Four native 624×408 captures in `site/public/assets/`, captured from the
   2.11.0 build with the layered alpha mask as their silhouette. The panel did
-  not change in 2.12.0, so they were not regenerated; a user-launched instance
-  held the single-instance mutex during this release pass.
+  not change in 2.12.1, so they were not regenerated.
 - DPI evidence: 624×408, 780×510, and 936×612 captures in
   `site/public/assets/dpi/`; the checker validates their corner alpha.
 - No live Minecraft client is available here. The no-game footer was verified

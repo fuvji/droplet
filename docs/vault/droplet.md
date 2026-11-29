@@ -15,7 +15,7 @@ Canonical site: <https://fuvji.github.io/droplet/>
 
 ## Core facts
 
-- 2.12.0 portable exe: 560,640 bytes. Single artifact; no MSIX/AppX or ZIP.
+- 2.12.1 portable exe: 560,128 bytes. Single artifact; no MSIX/AppX or ZIP.
   The panel is an 84%-opaque per-pixel alpha surface through
   `UpdateLayeredWindow`, so the desktop reads through the gray aurora glass.
   The 18 px corners blend into the desktop and the silhouette does not depend
@@ -30,12 +30,15 @@ Canonical site: <https://fuvji.github.io/droplet/>
   verifies the normalized artifact hash, and attests the exe and checksum with
   GitHub build provenance. `tools/build-release.ps1` remaps build paths and
   zeroes the PE timestamp so separate clean targets agree.
-- Tests: 45 / 45.
+- Tests: 46 / 46.
 - One input event runs on one worker. Every bound module's immediate sequence
   runs on it in `ACTION_ORDER`, so Shield + Mace on `X` (plus Anchor) is one
   worker, not three racing threads. Hold continuations run afterwards in the
   same order and keep each module's busy gate. Toggle mode keeps one latched
-  cadence worker per module, started in the same order.
+  cadence worker per module, started in the same order. A held-tail test
+  inserts a Potion release wait before Crystal and Anchor loops and asserts
+  the shared partition keeps the active loops first, Crystal before Anchor;
+  it drives the same function as dispatch and injects no input.
 - The full source tree is rustfmt-clean. Trigger bindings are additive:
   several modules may share one event, and the event worker runs them in
   `ACTION_ORDER`. The four site captures use an isolated deterministic

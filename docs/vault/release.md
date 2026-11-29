@@ -1,5 +1,17 @@
 # release
 
+## 2.12.1 — 2026-11-29
+
+- Portable exe: 560,128 B,
+  `a622c95d20c38f10e8caeef12549dd4dbe2858e0d34bd9130f2cd2dd29b84ca9`.
+- Tests: 46 / 46.
+- Changes: `hold_tails_keep_order_and_release_waits_run_last` builds the
+  Potion release wait, Crystal's hold loop, and Anchor's Air loop in
+  `ACTION_ORDER` and asserts the worker's shared partition runs Crystal and
+  Anchor first, in that order, with the release wait last. The worker now
+  partitions the deferred tails once and runs them in order. The exe is 512 B
+  smaller than 2.12.0. No network, telemetry, latency, or size-win claim.
+
 ## 2.12.0 — 2026-11-29
 
 - Portable exe: 560,640 B,
@@ -11,9 +23,9 @@
   loop, Fast Use cadence, Potion/Pearl release wait) run after the sequences
   on the same worker and keep their module's busy gate. Toggle mode keeps one
   latched cadence worker per module, started in the same order. A unit test
-  counts one dispatch worker for Shield + Mace + Anchor on X. The exe is
-  560,640 B, 512 B larger than 2.11.0; the ordered tail scheduler costs one
-  file-alignment block. Routing: 0.22 ns indexed, 339.28 ns full-owner scan;
+  counts one dispatch worker for Shield + Mace + Anchor on X. The exe was
+  560,640 B, 512 B larger than 2.11.0; no size win was claimed. Routing:
+  0.22 ns indexed, 339.28 ns full-owner scan;
   routing only.
   No network, telemetry, or input-path claim beyond the ordered dispatch.
 

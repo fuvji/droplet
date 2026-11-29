@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.12.1
+
+- **Hold-tail order is pinned.** `hold_tails_keep_order_and_release_waits_run_last`
+  inserts Potion's release wait, Crystal's hold loop, and Anchor's Air loop in
+  `ACTION_ORDER`, then asserts the shared partition runs Crystal and Anchor
+  first, in that order, and Potion's gate-only wait last. It drives the same
+  `partition_active_tails` the worker uses, so the order cannot regress
+  without failing.
+- **One pass over the deferred tails.** The worker partitions the array once
+  and runs it in order instead of scanning it twice. The exe is **560,128
+  bytes**, 512 B smaller than 2.12.0. No CPU or latency claim.
+- Tests: 46 / 46. Routing: 0.22 ns indexed, 339.28 ns for the full-owner
+  reference scan. That is a routing microbenchmark, not input or game latency.
+- Portable exe: **560,128 bytes**,
+  `a622c95d20c38f10e8caeef12549dd4dbe2858e0d34bd9130f2cd2dd29b84ca9`.
+
 ## 2.12.0
 
 - **One ordered worker per key.** The owners of one event no longer start a
@@ -19,8 +35,8 @@
   instead of duplicating its hold loop in the fire path. Active hold loops
   run in dispatch order; the gate-only Potion/Pearl release waits run last, so
   they cannot consume a hold a Crystal, Anchor, or Fast Use loop still needs.
-  The exe is **560,640 bytes**, 512 B larger than 2.11.0: the tail scheduler
-  costs one file-alignment block, and the event creates two fewer threads.
+  The exe was **560,640 bytes**, 512 B larger than 2.11.0; no size win was
+  claimed.
 - Tests: 45 / 45. Routing: 0.22 ns indexed, 339.28 ns for the full-owner
   reference scan. That is a routing microbenchmark, not input or game latency.
 - Portable exe: **560,640 bytes**,
