@@ -2,7 +2,7 @@
 
 Canonical: https://fuvji.github.io/droplet/
 Source: https://github.com/fuvji/droplet
-Version: 2.12.0
+Version: 2.12.1
 Platform: Windows 10/11 x64
 Licence: proprietary, public source for inspection
 Founder: @epufk
@@ -15,7 +15,7 @@ visible to screen capture.
 
 ## Current release
 
-- 2.12.0 portable executable: 560,640 bytes.
+- 2.12.1 portable executable: 560,128 bytes.
 - One input event runs on one worker. Every module bound to that event runs its
   immediate sequence on that worker in `ACTION_ORDER`, so Shield + Mace on `X`
   (plus Anchor) is one worker instead of three racing threads. Hold
@@ -24,7 +24,12 @@ visible to screen capture.
   sequences, in the same order and under each module's busy gate. Toggle mode
   keeps one latched cadence worker per module, started in the same order. A
   unit test counts one dispatch worker for the three-owner X event.
-- 2.12.0 keeps the live 100%, 125%, and 150% DPI captures and
+- `hold_tails_keep_order_and_release_waits_run_last` inserts Potion's release
+  wait, Crystal's hold loop, and Anchor's Air loop in `ACTION_ORDER` and
+  asserts the shared partition runs both active loops first, Crystal before
+  Anchor, with the release wait last. It drives the same function as dispatch
+  and injects no input. The tail phase is one partition pass.
+- 2.12.1 keeps the live 100%, 125%, and 150% DPI captures and
   `tools/check-dpi-corners.ps1` requires four transparent, mirrored corners
   plus an opaque straight edge at every scale. The same mask rule is a Rust
   unit test.
@@ -66,7 +71,7 @@ visible to screen capture.
   value actually granted. Low latency also holds
   `ES_CONTINUOUS | ES_SYSTEM_REQUIRED` so an idle sleep transition cannot drop
   the request; it is cleared on toggle-off or exit. The OS can still deny
-  0.5 ms on unsupported hardware. Tests: 45 / 45.
+  0.5 ms on unsupported hardware. Tests: 46 / 46.
 - The tagged workflow installs Rust 1.99.1 and the GNU target, checks
   formatting, runs the release tests, builds the exe, verifies its normalized
   SHA-256, and attests it with GitHub build provenance.
@@ -93,9 +98,9 @@ visible to screen capture.
 - `WM_DPICHANGED` updates scale, physical window size, rounded clip, hover,
   and hit testing together. Pointer coordinates stay physical, so hover and
   clicks do not shift a row or tab at 125% or 150%.
-- Tests: 45 / 45. Four native 624×408 captures plus 624×408, 780×510, and
-  936×612 DPI captures come from the 2.11.0 build; the panel did not change in
-  2.12.0, so they were not regenerated. They use the layered alpha mask. No
+- Tests: 46 / 46. Four native 624×408 captures plus 624×408, 780×510, and
+  936×612 DPI captures come from the 2.11.0 build; the panel has not changed
+  since, so they were not regenerated. They use the layered alpha mask. No
   CPU, latency, or speedup claim is made.
 - The 2.10.8 size pass used hidden `ShellExecuteW` instead of
   `std::process::Command` and bundled `rust-lld` + ICF.
