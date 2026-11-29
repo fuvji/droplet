@@ -1545,7 +1545,17 @@ pub fn rail_rect(index: usize, scale: f32) -> Rect {
 }
 
 pub fn header_buttons(w: f32, sc: f32) -> [Rect; 3] {
-    let close = Rect::new(w - 10.0 * sc - 20.0 * sc, 12.0 * sc, 20.0 * sc, 20.0 * sc);
+    // `w` is the logical panel width, so the right edge has to be scaled before
+    // the scaled offsets come off it. Subtracting scaled offsets from the
+    // logical width left every header button parked in the middle of the panel
+    // at 125% and above, which is the placement bug this fixes.
+    let right = w * sc;
+    let close = Rect::new(
+        right - 10.0 * sc - 20.0 * sc,
+        12.0 * sc,
+        20.0 * sc,
+        20.0 * sc,
+    );
     let hide = Rect::new(
         close.x - 4.0 * sc - 20.0 * sc,
         12.0 * sc,

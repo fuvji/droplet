@@ -3,6 +3,20 @@
 This page records what the release measures, how it was measured, and what the
 numbers do not mean.
 
+## 2.11.0 release
+
+2.11.0 fixes the 125%+ header placement and lets one trigger own several
+modules. The event route is still one indexed read; the reference scan is now
+the full-owner accumulation it has to agree with, so it no longer stops at the
+first match.
+
+- Version: **2.11.0**
+- Portable executable: **560,128 bytes**
+- SHA-256: `cba93111e4c8c95cce2ac59575917c49d98f669b2ea73c91702d5ff2e2b365f8`
+- Release tests: **44 / 44**
+- Measured route: indexed 0.26 ns, full scan 333.19 ns on the same host. The
+  earlier 445x figure was against a short-circuiting scan.
+
 ## 2.10.17 release
 
 2.10.17 replaces the near-black surface with a translucent gray aurora. The

@@ -20,7 +20,7 @@ The release wrapper writes
 target paths to `/droplet` and `/target`, builds the GNU target, and zeroes the
 PE timestamp. Two clean builds in different target directories must produce
 SHA-256
-`601c1e60957f149949f61de0ddfb44d0513e1141b2c31e0e2a8ccd0460378027`.
+`cba93111e4c8c95cce2ac59575917c49d98f669b2ea73c91702d5ff2e2b365f8`.
 The project has no crate dependencies; `.cargo/config.toml` selects the GNU
 target, bundled `rust-lld`, self-contained linking, and ICF. Copy that one file
 to `apps/droplet/droplet.exe` and `site/public/downloads/droplet.exe` for
@@ -43,7 +43,7 @@ release artifact and site layout.
 
 ## Verification
 
-The release currently carries **42 / 42** tests:
+The release currently carries **44 / 44** tests:
 
 ```powershell
 cargo test --release

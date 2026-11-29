@@ -61,7 +61,7 @@ impl Engine {
     /// binding, so resolve that before cloning the settings Arc for a macro.
     #[inline]
     pub fn has_trigger(&self, ev: Ev) -> bool {
-        self.triggers.read().unwrap().get(ev).is_some()
+        !self.triggers.read().unwrap().get(ev).is_empty()
     }
     fn publish(&self, s: Settings) {
         // Bindings can change from the panel. Rebuild the event index once per
@@ -2024,6 +2024,33 @@ mod tests {
 
         // The right/bottom edge is exclusive, matching Rect::has.
         assert!(!pointer_state(780, 510, 1.25).2);
+    }
+
+    #[test]
+    fn header_buttons_stay_pinned_to_the_scaled_right_edge() {
+        for scale in [1.0f32, 1.25, 1.5, 2.0] {
+            let [master, hide, close] = ui::header_buttons(ui::WIN_W, scale);
+            let right = ui::WIN_W * scale;
+            assert!(
+                close.x + close.w <= right,
+                "close escapes the surface at {scale}"
+            );
+            assert!(
+                close.x >= right - 40.0 * scale,
+                "close drifted inboard at {scale}: {} vs {right}",
+                close.x
+            );
+            assert!(
+                master.x + master.w < hide.x,
+                "master overlaps hide at {scale}"
+            );
+            assert!(hide.x + hide.w < close.x, "hide overlaps close at {scale}");
+            // The pill stays inside the content area, right of the rail.
+            assert!(
+                master.x > 100.0 * scale,
+                "master crosses the rail at {scale}"
+            );
+        }
     }
 
     #[test]

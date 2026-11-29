@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="site/public/assets/droplet-core.png" width="624" alt="Droplet 2.10.17 Core panel: thin light type over translucent gray glass, with Shield, Mace, Potion, Breach, Auto Use, and Dash.">
+<img src="site/public/assets/droplet-core.png" width="624" alt="Droplet 2.11.0 Core panel: thin light type over translucent gray glass, with Shield, Mace, Potion, Breach, Auto Use, and Dash.">
 
 # droplet
 
@@ -19,7 +19,7 @@ capture.
 
 | Platform | Package | Size | Status |
 | --- | --- | ---: | --- |
-| Windows 10/11 x64 | [Portable exe](https://fuvji.github.io/droplet/downloads/droplet.exe) | 561,152 B | **Available** |
+| Windows 10/11 x64 | [Portable exe](https://fuvji.github.io/droplet/downloads/droplet.exe) | 560,128 B | **Available** |
 | Linux | — | — | Port not started; the core is Win32/GDI+ |
 | macOS | — | — | Port not started; no Cocoa/Quartz layer |
 
@@ -28,7 +28,16 @@ The single executable is unsigned. There is no MSIX/AppX, installer, or ZIP
 package. No Linux `.deb`/AppImage/`.tar.gz` or macOS `.dmg`/`.zip`/`.img` is
 published because those builds do not exist.
 
-## What is in 2.10.17
+## What is in 2.11.0
+- **DPI header placement (2.11.0)**: the Armed pill, minimize, and close
+  subtracted scaled offsets from the logical width, so they drifted toward the
+  middle of the panel at 125% and above. The right edge is scaled first and a
+  unit test pins the controls at 1.0/1.25/1.5/2.0.
+- **Shared triggers (2.11.0)**: one key can drive several modules. Shield and
+  Mace on `X` both run, together with Anchor, which already ships on `X`. A
+  module's own second binding may repeat its first, and dispatch order is fixed.
+- **Leaner routing (2.11.0)**: the trigger table is a 2-byte bitmask per event
+  and taps parse into a stack buffer, so the exe is 560,128 bytes.
 
 - **Translucent aurora glass (2.10.17)**: the layered panel now composites at
   84% opacity, so the desktop reads through a smooth gray graphite wash with
@@ -186,7 +195,7 @@ published because those builds do not exist.
 
 ## GUI
 
-![Droplet 2.10.17 System panel](site/public/assets/droplet-system.png)
+![Droplet 2.11.0 System panel](site/public/assets/droplet-system.png)
 
 The panel is a native 624×408 acrylic surface at 84% opacity. One 18 px radius
 paints and clips the window; a supersampled layered alpha mask supplies the
@@ -233,16 +242,16 @@ name, not a latency claim. Details and reproduction:
 
 ## Verify
 
-- `cargo test --release`: **42 / 42**.
-- Portable executable: **561,152 bytes**,
-  `601c1e60957f149949f61de0ddfb44d0513e1141b2c31e0e2a8ccd0460378027`.
+- `cargo test --release`: **44 / 44**.
+- Portable executable: **560,128 bytes**,
+  `cba93111e4c8c95cce2ac59575917c49d98f669b2ea73c91702d5ff2e2b365f8`.
 - Distribution: one direct `droplet.exe`; no MSIX/AppX, installer, or ZIP.
 - Four native 624×408 captures in `site/public/assets/`, regenerated from the
-  2.10.17 build with the layered alpha mask as their silhouette.
+  2.11.0 build with the layered alpha mask as their silhouette.
 - DPI evidence: 624×408, 780×510, and 936×612 captures in
   `site/public/assets/dpi/`; the checker validates their corner alpha.
 - No live Minecraft client is available here. The no-game footer was verified
-  from the 2.10.17 capture; live Anchor placement, Crystal Return injection,
+  from the 2.11.0 capture; live Anchor placement, Crystal Return injection,
   Java/Bedrock positive detection, and hit registration remain unverified in
   game. The input harness recorder now pumps `GetMessage` directly, but its
   Shield case still intermittently records no output here; a separate low-level

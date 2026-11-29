@@ -1,5 +1,17 @@
 # release
 
+## 2.11.0 — 2026-11-29
+
+- Portable exe: 560,128 B,
+  `cba93111e4c8c95cce2ac59575917c49d98f669b2ea73c91702d5ff2e2b365f8`.
+- Tests: 44 / 44.
+- Changes: the header subtracts DPI-scaled offsets from the scaled right edge,
+  so the Armed pill, minimize, and close stay in the corner at 125% and above.
+  Trigger routing is an action bitmask: one key can drive several modules, the
+  dispatch order is fixed, and a second module no longer clears the first one's
+  binding. The trigger table is 2 bytes per event and taps no longer allocate.
+  No network, telemetry, or input-path change; no latency claim.
+
 ## 2.10.17 — 2026-11-18
 
 - Portable exe: 561,152 B,

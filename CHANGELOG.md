@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.11.0
+
+- **DPI placement fix.** `ui::header_buttons` subtracted DPI-scaled offsets
+  from the *logical* panel width, so at 125%, 150%, and above the Armed pill,
+  minimize, and close sat toward the middle of the panel instead of the corner.
+  The right edge is scaled before the offsets come off it, paint and hit testing
+  share the same function, and a unit test pins the three controls to the
+  scaled edge at 1.0, 1.25, 1.5, and 2.0.
+- **One trigger, several modules.** Routing is now an action bitmask instead of
+  a single owner per event: a key bound to Shield and Mace runs both, plus any
+  other module on that event. `X` already ships on Anchor, so binding Shield
+  and Mace to `X` runs all three. Dispatch order is fixed and independent of
+  binding order. `set_binding` no longer clears another module's binding, and
+  the load-time duplicate cleanup is gone because a shared key is valid now.
+- **Leaner hot path.** The trigger table stores a 2-byte bitmask per event
+  instead of an 8-byte `Option<Action>`, and `taps` parses into a stack buffer
+  instead of allocating a `Vec` for every tap. The portable exe is 560,128
+  bytes, 1,024 B smaller than 2.10.17.
+- Tests: 44 / 44. Measured routing: 0.26 ns indexed, 333.19 ns for the
+  reference scan that must now accumulate every owner. The earlier 445x figure
+  was against a short-circuiting scan, so the two ratios are not comparable,
+  and this is the routing decision only, not input or hit latency.
+- Portable exe: **560,128 bytes**,
+  `cba93111e4c8c95cce2ac59575917c49d98f669b2ea73c91702d5ff2e2b365f8`.
+
 ## 2.10.17
 
 - Replace the near-black panel with an acrylic-style gray aurora: an

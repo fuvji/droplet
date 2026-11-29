@@ -15,7 +15,7 @@ Canonical site: <https://fuvji.github.io/droplet/>
 
 ## Core facts
 
-- 2.10.17 portable exe: 561,152 bytes. Single artifact; no MSIX/AppX or ZIP.
+- 2.11.0 portable exe: 560,128 bytes. Single artifact; no MSIX/AppX or ZIP.
   The panel is an 84%-opaque per-pixel alpha surface through
   `UpdateLayeredWindow`, so the desktop reads through the gray aurora glass.
   The 18 px corners blend into the desktop and the silhouette does not depend
@@ -30,7 +30,7 @@ Canonical site: <https://fuvji.github.io/droplet/>
   verifies the normalized artifact hash, and attests the exe and checksum with
   GitHub build provenance. `tools/build-release.ps1` remaps build paths and
   zeroes the PE timestamp so separate clean targets agree.
-- Tests: 42 / 42.
+- Tests: 44 / 44.
 - The full source tree is rustfmt-clean. Duplicate legacy trigger bindings are
   normalized on load so the later module owns the input, matching runtime
   last-wins routing. The four site captures use an isolated deterministic

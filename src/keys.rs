@@ -62,6 +62,14 @@ pub enum Key {
 }
 
 impl Key {
+    /// Placeholder for the fixed stack buffer in `macros::taps`. Never
+    /// injected: it is only used to initialise unused slots.
+    pub const NONE: Key = Key::Vk {
+        vk: 0,
+        sc: 0,
+        ext: false,
+    };
+
     pub fn ev(self) -> Ev {
         match self {
             Key::Vk { vk, .. } => Ev::K(vk),

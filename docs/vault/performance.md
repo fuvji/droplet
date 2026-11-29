@@ -11,6 +11,21 @@
 Machine: AMD Ryzen 7 5700G, Windows 11. Release profile: `opt-level=3`, fat LTO,
 one codegen unit, panic-abort, stripped.
 
+## 2.11.0 changes
+
+- Routing stores an action bitmask per key, so several modules can own one
+  event without a second lookup. The indexed read measures 0.26 ns. The
+  reference scan measures 333.19 ns because it must now accumulate every owner
+  instead of stopping at the first match; the earlier 445x ratio used that
+  short-circuit, so the two ratios are not comparable. This is the routing
+  decision only.
+- `taps` builds its key list on the stack instead of allocating a `Vec` for
+  every hotbar tap.
+- The header subtracts DPI-scaled offsets from the scaled right edge. It
+  previously mixed the logical width with physical offsets, which parked the
+  Armed, minimize, and close controls inboard at 125% and above.
+- Tests: 44 / 44. Portable exe: 560,128 B.
+
 ## 2.10.17 changes
 
 - Visual path: the layered panel is 84% opaque with a cached pixel aurora

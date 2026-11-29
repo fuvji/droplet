@@ -274,13 +274,19 @@ fn tap(binding: &str) {
 }
 
 fn taps(bindings: &[&str]) {
-    let mut ks: Vec<Key> = Vec::with_capacity(bindings.len());
+    // Every caller passes one to three bindings, so the hot path keeps the
+    // parsed keys on the stack instead of allocating a Vec for every tap.
+    let mut ks = [Key::NONE; 4];
+    let mut n = 0;
     for b in bindings {
         if let Some(k) = keys::parse(b) {
-            ks.push(k);
+            if n < ks.len() {
+                ks[n] = k;
+                n += 1;
+            }
         }
     }
-    input::taps(&ks);
+    input::taps(&ks[..n]);
 }
 
 fn tap_key(k: Option<Key>) {
@@ -408,19 +414,76 @@ pub enum Action {
     HoverInv,
 }
 
-/// Pre-parsed event-to-action table. The old hook path scanned up to 24
+/// One bit per action. A single input event can own several actions, so one
+/// key can drive more than one module (for example Shield and Mace on X).
+impl Action {
+    #[inline]
+    const fn bit(self) -> u16 {
+        1u16 << (self as u16)
+    }
+}
+
+/// Fixed dispatch order. Independent of binding order, config order, and which
+/// chip was edited last, so two modules sharing a key always run the same way.
+const ACTION_ORDER: [Action; 13] = [
+    Action::Shield,
+    Action::Mace,
+    Action::Breach,
+    Action::Dash,
+    Action::Potion,
+    Action::Crystal,
+    Action::Anchor,
+    Action::FastUse,
+    Action::Pearl,
+    Action::Totem,
+    Action::AutoUse,
+    Action::WTap,
+    Action::HoverInv,
+];
+
+/// Every module one input event routes to. A bitmask keeps the hook path to one
+/// indexed read and one `&`: no list, no allocation, and no per-event scan when
+/// a key is shared.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ActionSet(u16);
+
+impl ActionSet {
+    pub const NONE: ActionSet = ActionSet(0);
+
+    #[inline]
+    pub fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    #[inline]
+    pub fn contains(self, action: Action) -> bool {
+        self.0 & action.bit() != 0
+    }
+
+    #[inline]
+    pub fn with(self, action: Action) -> ActionSet {
+        ActionSet(self.0 | action.bit())
+    }
+
+    /// The owners of one event, in `ACTION_ORDER`.
+    pub fn actions(self) -> impl Iterator<Item = Action> {
+        ACTION_ORDER.into_iter().filter(move |a| self.contains(*a))
+    }
+}
+
+/// Pre-parsed event-to-action table. The old hook path scanned up to 26
 /// binding strings and their hash cache on every event; this table reduces that
 /// hot path to one indexed read. Rebuild it whenever settings change.
 pub struct TriggerMap {
-    keys: [Option<Action>; 256],
-    mouse: [Option<Action>; 8],
+    keys: [ActionSet; 256],
+    mouse: [ActionSet; 8],
 }
 
 impl Default for TriggerMap {
     fn default() -> Self {
         TriggerMap {
-            keys: [None; 256],
-            mouse: [None; 8],
+            keys: [ActionSet::NONE; 256],
+            mouse: [ActionSet::NONE; 8],
         }
     }
 }
@@ -459,36 +522,39 @@ impl TriggerMap {
         let Some(ev) = keys::ev(binding) else {
             return;
         };
-        // Last configured binding wins. The UI also clears the previous owner
-        // in `set_binding`, but an older INI can still contain a duplicate
-        // (Breach's XButton1 default plus an Anchor bind). Last-wins makes that
-        // recoverable without asking the user to edit or delete their config.
+        // Bindings accumulate. Two modules may deliberately share one key, and
+        // a module's own second binding may repeat its first; both are OR-ed
+        // into the same slot instead of the later one replacing the earlier.
         match ev {
             Ev::K(vk) if (vk as usize) < self.keys.len() => {
-                self.keys[vk as usize] = Some(action);
+                self.keys[vk as usize] = self.keys[vk as usize].with(action);
             }
             Ev::M(btn) if (btn as usize) < self.mouse.len() => {
-                self.mouse[btn as usize] = Some(action);
+                self.mouse[btn as usize] = self.mouse[btn as usize].with(action);
             }
             _ => {}
         }
     }
 
+    /// Every module bound to this event. Empty for an unbound event.
     #[inline]
-    pub fn get(&self, ev: Ev) -> Option<Action> {
+    pub fn get(&self, ev: Ev) -> ActionSet {
         match ev {
             Ev::K(vk) if (vk as usize) < self.keys.len() => self.keys[vk as usize],
             Ev::M(btn) if (btn as usize) < self.mouse.len() => self.mouse[btn as usize],
-            _ => None,
+            _ => ActionSet::NONE,
         }
     }
 }
 
-/// Route a raw input event to whichever module owns that binding.
+/// Route a raw input event to every module bound to it, in `ACTION_ORDER`.
 pub fn trigger(ev: Ev, s: &Arc<Settings>, map: &TriggerMap) {
-    let Some(action) = map.get(ev) else {
-        return;
-    };
+    for action in map.get(ev).actions() {
+        fire_action(action, ev, s);
+    }
+}
+
+fn fire_action(action: Action, ev: Ev, s: &Arc<Settings>) {
     match action {
         Action::Dash => fire(s, ev, "vDMd", "vD", dash),
         Action::Shield => fire(s, ev, "v1Md", "v1", shield),
@@ -514,48 +580,50 @@ pub fn trigger(ev: Ev, s: &Arc<Settings>, map: &TriggerMap) {
 }
 
 #[cfg(test)]
-fn scan_action(s: &Settings, ev: Ev) -> Option<Action> {
-    // Reverse of the binding order to mirror TriggerMap's last-wins rule.
+fn scan_action(s: &Settings, ev: Ev) -> ActionSet {
+    // The reference implementation the index must agree with: ask every
+    // binding, accumulate the hits, dedupe through the same bitmask.
+    let mut set = ActionSet::NONE;
     if hit(&s.hover_inv_key, ev) {
-        return Some(Action::HoverInv);
+        set = set.with(Action::HoverInv);
     }
     if hit(&s.wtap_key, ev) {
-        return Some(Action::WTap);
+        set = set.with(Action::WTap);
     }
     if hit(&s.autouse_key, ev) || hit(&s.autouse_key2, ev) {
-        return Some(Action::AutoUse);
+        set = set.with(Action::AutoUse);
     }
     if hit(&s.totem_key, ev) || hit(&s.totem_key2, ev) {
-        return Some(Action::Totem);
+        set = set.with(Action::Totem);
     }
     if hit(&s.pearl_key, ev) || hit(&s.pearl_key2, ev) {
-        return Some(Action::Pearl);
+        set = set.with(Action::Pearl);
     }
     if hit(&s.fastuse_key, ev) || hit(&s.fastuse_key2, ev) {
-        return Some(Action::FastUse);
+        set = set.with(Action::FastUse);
     }
     if hit(&s.anchor_key, ev) || hit(&s.anchor_key2, ev) {
-        return Some(Action::Anchor);
+        set = set.with(Action::Anchor);
     }
     if hit(&s.crystal_key, ev) || hit(&s.crystal_key2, ev) {
-        return Some(Action::Crystal);
+        set = set.with(Action::Crystal);
     }
     if hit(&s.potion_key, ev) || hit(&s.potion_key2, ev) {
-        return Some(Action::Potion);
+        set = set.with(Action::Potion);
     }
     if hit(&s.breach_key, ev) || hit(&s.breach_key2, ev) {
-        return Some(Action::Breach);
+        set = set.with(Action::Breach);
     }
     if hit(&s.mace_key, ev) || hit(&s.mace_key2, ev) {
-        return Some(Action::Mace);
+        set = set.with(Action::Mace);
     }
     if hit(&s.shield_key, ev) || hit(&s.shield_key2, ev) {
-        return Some(Action::Shield);
+        set = set.with(Action::Shield);
     }
     if hit(&s.dash_key, ev) || hit(&s.dash_key2, ev) {
-        return Some(Action::Dash);
+        set = set.with(Action::Dash);
     }
-    None
+    set
 }
 
 // ------------------------------------------------------------------- macros
@@ -1134,18 +1202,48 @@ mod tests {
         let mut s = Settings::default();
         s.set_binding("v6Bn", "XButton1");
         let map = TriggerMap::build(&s);
-        assert_eq!(map.get(Ev::M(Btn::X1)), Some(Action::Anchor));
+        assert!(map.get(Ev::M(Btn::X1)).contains(Action::Anchor));
     }
 
     #[test]
-    fn legacy_duplicate_binding_uses_the_later_module() {
-        // Simulate the old UI accepting Anchor=XButton1 without clearing the
-        // default Breach bind. The hook must still route the key to Anchor.
+    fn one_key_runs_every_module_bound_to_it() {
+        // The requested shape: Shield and Mace on the same key. Both must fire.
         let mut s = Settings::default();
-        s.anchor_key = "XButton1".into();
+        s.set_binding("v1Bn", "X");
+        s.set_binding("v2Bn", "X");
         let map = TriggerMap::build(&s);
-        assert_eq!(map.get(Ev::M(Btn::X1)), Some(Action::Anchor));
-        assert_eq!(scan_action(&s, Ev::M(Btn::X1)), Some(Action::Anchor));
+        let set = map.get(Ev::K(0x58));
+        assert!(set.contains(Action::Shield));
+        assert!(set.contains(Action::Mace));
+        assert_eq!(set, scan_action(&s, Ev::K(0x58)));
+        // X also ships as Anchor's trigger, so this is the real shape of the
+        // request: one key driving three modules, in a fixed order.
+        assert_eq!(
+            set.actions().collect::<Vec<_>>(),
+            vec![Action::Shield, Action::Mace, Action::Anchor],
+            "dispatch order must not depend on binding order"
+        );
+
+        // A module's own second binding on the same key is one owner, not two.
+        s.set_binding("v1B2", "X");
+        let map = TriggerMap::build(&s);
+        assert_eq!(map.get(Ev::K(0x58)).actions().count(), 3);
+
+        // An unbound key still routes nowhere.
+        assert!(map.get(Ev::K(0x99)).is_empty());
+    }
+
+    #[test]
+    fn shared_default_and_custom_binding_keep_both_owners() {
+        // Breach ships on XButton1. Binding Anchor there as well must leave the
+        // Breach owner in place instead of silently clearing it.
+        let mut s = Settings::default();
+        s.set_binding("v6Bn", "XButton1");
+        let map = TriggerMap::build(&s);
+        let set = map.get(Ev::M(Btn::X1));
+        assert!(set.contains(Action::Breach));
+        assert!(set.contains(Action::Anchor));
+        assert_eq!(set, scan_action(&s, Ev::M(Btn::X1)));
     }
 
     #[test]
@@ -1268,9 +1366,9 @@ mod tests {
         for ev in events {
             assert_eq!(map.get(ev), scan_action(&s, ev), "event {ev:?}");
         }
-        assert_eq!(map.get(Ev::K(0x58)), Some(Action::Anchor));
-        assert_eq!(map.get(Ev::K(0x45)), Some(Action::HoverInv));
-        assert_eq!(map.get(Ev::K(0x99)), None);
+        assert!(map.get(Ev::K(0x58)).contains(Action::Anchor));
+        assert!(map.get(Ev::K(0x45)).contains(Action::HoverInv));
+        assert!(map.get(Ev::K(0x99)).is_empty());
 
         let ev = Ev::K(0x58);
         let n = 1_000_000u32;

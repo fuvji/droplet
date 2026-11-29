@@ -3,8 +3,6 @@
 
 use std::path::PathBuf;
 
-use crate::keys;
-
 pub trait Ini: Sized + Clone {
     fn ini_parse(s: &str) -> Option<Self>;
     fn ini_write(&self) -> String;
@@ -223,16 +221,6 @@ settings_schema! {
 
 /// Every editable trigger binding. Slots and action keys are deliberately
 /// excluded: a hotbar slot may legitimately equal a trigger name.
-const TRIGGER_BINDING_KEYS: [&str; 26] = [
-    "vDBn", "vDB2", "v1Bn", "v1B2", "v2Bn", "v2B2", "v3Bn", "v3B2", "v4Bn", "v4B2", "v5Bn", "v5B2",
-    "v6Bn", "v6B2", "vABn", "vAB2", "vBBn", "vBB2", "vCBn", "v7Bn", "v7B2", "v8Bn", "v8B2", "vWBn",
-    "vWB2", "v8I",
-];
-
-fn is_trigger_binding(key: &str) -> bool {
-    TRIGGER_BINDING_KEYS.contains(&key)
-}
-
 impl Settings {
     /// Hot UI path: read the boolean directly instead of formatting the value
     /// into a temporary String on every frame and every repaint.
@@ -354,23 +342,11 @@ impl Settings {
         self.set(key, v);
     }
 
-    /// A trigger belongs to one input event at a time. When the user assigns
-    /// an event that another trigger already owns, clear the old owner so the
-    /// newly captured chip is the one the hook can actually route. Clearing
-    /// the old field is deliberate: first-wins routing made a later binding
-    /// (for example Anchor on XButton1) look accepted but silently dead.
+    /// Triggers are additive. Several modules may share one input event and a
+    /// module may repeat its own key on both trigger chips, so assigning a
+    /// binding never clears another one. The runtime router accumulates every
+    /// owner and fires them in a fixed order.
     pub fn set_binding(&mut self, key: &str, value: &str) {
-        if !is_trigger_binding(key) {
-            self.set_str(key, value);
-            return;
-        }
-        if let Some(target) = keys::ev(value) {
-            for other in TRIGGER_BINDING_KEYS {
-                if other != key && keys::ev(self.binding_at(other)) == Some(target) {
-                    self.set_str(other, "...");
-                }
-            }
-        }
         self.set_str(key, value);
     }
 
@@ -508,24 +484,6 @@ impl Settings {
             self.timing_rev = 4;
         }
         self.normalize_timing();
-        self.normalize_bindings();
-    }
-
-    /// Legacy configs can contain the same input on two trigger chips because
-    /// the old first-wins router accepted the duplicate. Runtime routing now
-    /// uses last-wins order, so clear the earlier owners on load as well. This
-    /// keeps the painted chips and the hook behavior in agreement.
-    fn normalize_bindings(&mut self) {
-        for i in 0..TRIGGER_BINDING_KEYS.len() {
-            let key = TRIGGER_BINDING_KEYS[i];
-            if let Some(target) = keys::ev(self.binding_at(key)) {
-                for earlier in &TRIGGER_BINDING_KEYS[..i] {
-                    if keys::ev(self.binding_at(earlier)) == Some(target) {
-                        self.set_str(earlier, "...");
-                    }
-                }
-            }
-        }
     }
 
     /// Enforce each slider's own domain without re-running legacy migrations.
@@ -767,28 +725,30 @@ mod tests {
     }
 
     #[test]
-    fn rebinding_a_trigger_clears_the_previous_owner() {
+    fn sharing_a_trigger_keeps_both_owners() {
         let mut s = Settings::default();
         assert_eq!(s.breach_key, "XButton1");
 
+        // One key, two modules: assigning the event a second time must not
+        // clear the first owner, which is what the old router did.
         s.set_binding("v6Bn", "XButton1");
         assert_eq!(s.anchor_key, "XButton1");
-        assert_eq!(s.breach_key, "...", "old owner must not shadow Anchor");
+        assert_eq!(s.breach_key, "XButton1");
 
-        // A later assignment wins too: the first binding is not frozen.
+        // Rebinding one module later still leaves the other one alone.
         s.set_binding("v3Bn", "xbutton1");
         assert_eq!(s.breach_key, "xbutton1");
-        assert_eq!(s.anchor_key, "...");
+        assert_eq!(s.anchor_key, "XButton1");
     }
 
     #[test]
-    fn loading_a_duplicate_binding_keeps_the_last_owner() {
+    fn loading_a_duplicate_binding_keeps_both_owners() {
         let mut s = Settings::default();
         s.breach_key = "XButton1".into();
         s.anchor_key = "XButton1".into();
         s.normalize();
         assert_eq!(s.anchor_key, "XButton1");
-        assert_eq!(s.breach_key, "...");
+        assert_eq!(s.breach_key, "XButton1");
     }
 
     #[test]

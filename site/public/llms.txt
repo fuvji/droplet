@@ -2,7 +2,7 @@
 
 Canonical: https://fuvji.github.io/droplet/
 Source: https://github.com/fuvji/droplet
-Version: 2.10.17
+Version: 2.11.0
 Platform: Windows 10/11 x64
 Licence: proprietary, public source for inspection
 Founder: @epufk
@@ -15,12 +15,12 @@ visible to screen capture.
 
 ## Current release
 
-- 2.10.17 portable executable: 561,152 bytes.
-- 2.10.17 captures the live panel at 100%, 125%, and 150% DPI and
+- 2.11.0 portable executable: 560,128 bytes.
+- 2.11.0 captures the live panel at 100%, 125%, and 150% DPI and
   `tools/check-dpi-corners.ps1` requires four transparent, mirrored corners
   plus an opaque straight edge at every scale. The same mask rule is a Rust
   unit test.
-- 2.10.17 composes the panel through `UpdateLayeredWindow` with an antialiased
+- 2.11.0 composes the panel through `UpdateLayeredWindow` with an antialiased
   per-pixel alpha mask at 84% opacity, so the desktop reads through the glass.
   All four 18 px quarter-circles use mirrored 4×4 coverage sampling, so the
   right and bottom corner spikes are gone; the interim path had centred those
@@ -36,7 +36,7 @@ visible to screen capture.
   resources were added.
 - Reset restores the shipped defaults, including Keep panel open on. The
   alpha, premultiply, and corner rewrite work is one buffer pass now.
-- 2.10.17 writes a local diagnostic to `%LOCALAPPDATA%\Droplet\dwm.log` with the
+- 2.11.0 writes a local diagnostic to `%LOCALAPPDATA%\Droplet\dwm.log` with the
   HRESULTs for DWM attributes 33, 20, and 34, plus the region clear, size, and
   DPI. It is capped at 32 KiB and never transmitted.
 - 2.10.13 removed DWM's light square non-client border from the region path;
@@ -58,7 +58,7 @@ visible to screen capture.
   value actually granted. Low latency also holds
   `ES_CONTINUOUS | ES_SYSTEM_REQUIRED` so an idle sleep transition cannot drop
   the request; it is cleared on toggle-off or exit. The OS can still deny
-  0.5 ms on unsupported hardware. Tests: 42 / 42.
+  0.5 ms on unsupported hardware. Tests: 44 / 44.
 - The tagged workflow installs Rust 1.99.1 and the GNU target, checks
   formatting, runs the release tests, builds the exe, verifies its normalized
   SHA-256, and attests it with GitHub build provenance.
@@ -85,8 +85,8 @@ visible to screen capture.
 - `WM_DPICHANGED` updates scale, physical window size, rounded clip, hover,
   and hit testing together. Pointer coordinates stay physical, so hover and
   clicks do not shift a row or tab at 125% or 150%.
-- Tests: 42 / 42. Four native 624×408 captures plus 624×408, 780×510, and
-  936×612 DPI captures were regenerated from the 2.10.17 build using the
+- Tests: 44 / 44. Four native 624×408 captures plus 624×408, 780×510, and
+  936×612 DPI captures were regenerated from the 2.11.0 build using the
   layered alpha mask. No CPU, latency, or speedup claim is made.
 - The 2.10.8 size pass used hidden `ShellExecuteW` instead of
   `std::process::Command` and bundled `rust-lld` + ICF.
